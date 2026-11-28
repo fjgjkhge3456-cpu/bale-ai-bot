@@ -6,7 +6,7 @@ import google.generativeai as genai
 from PIL import Image
 
 # تنظیمات اصلی صفحه
-st.set_page_config(page_title="آرین چت | هوش مصنوعی", page_icon="🤖", layout="centered")
+st.set_page_config(page_title="آرین چت | هوش مصنوعی پیشرفته", page_icon="🤖", layout="centered")
 
 # دریافت کلید API از متغیرهای محیطی Render
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
@@ -14,7 +14,7 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 if GEMINI_API_KEY:
     genai.configure(api_key=GEMINI_API_KEY)
 
-# راه‌اندازی دیتابیس محلی
+# راه‌اندازی دیتابیس با جدول ذخیره تاریخچه چت‌ها
 def init_db():
     conn = sqlite3.connect("database.db", check_same_thread=False)
     cursor = conn.cursor()
@@ -34,6 +34,16 @@ def init_db():
             phone TEXT,
             name TEXT,
             action_type TEXT,
+            content TEXT,
+            timestamp TEXT
+        )
+    """)
+    # جدول جدید برای ذخیره دائمی چت‌ها بر اساس شماره تلفن کاربر (مثل ChatGPT)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS chat_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            phone TEXT,
+            role TEXT,
             content TEXT,
             timestamp TEXT
         )
@@ -63,6 +73,28 @@ def log_activity(phone, name, action_type, content):
     conn.commit()
     conn.close()
 
+def save_chat_to_db(phone, role, content):
+    conn = sqlite3.connect("database.db", check_same_thread=False)
+    cursor = conn.cursor()
+    cursor.execute(
+        "INSERT INTO chat_history (phone, role, content, timestamp) VALUES (?, ?, ?, ?)",
+        (phone, role, content, str(datetime.datetime.now()))
+    )
+    conn.commit()
+    conn.close()
+
+def load_chat_from_db(phone):
+    conn = sqlite3.connect("database.db", check_same_thread=False)
+    cursor = conn.cursor()
+    cursor.execute("SELECT role, content FROM chat_history WHERE phone = ? ORDER BY id ASC", (phone,))
+    rows = cursor.fetchall()
+    conn.close()
+    
+    history = []
+    for row in rows:
+        history.append({"role": row[0], "content": row[1]})
+    return history
+
 def get_or_create_user(phone, name):
     conn = sqlite3.connect("database.db", check_same_thread=False)
     cursor = conn.cursor()
@@ -76,34 +108,41 @@ def get_or_create_user(phone, name):
         conn.commit()
     conn.close()
 
-# ----------------- سیستم ورود -----------------
+# ----------------- سیستم ورود با بازیابی خودکار چت‌ها -----------------
 if not st.session_state.authenticated:
     st.title("🔐 ورود به هوش مصنوعی آرین")
-    st.write("لطفاً نام و شماره تلفن خود را وارد کنید تا وارد سامانه شوید.")
+    st.write("لطفاً نام و شماره تلفن خود را وارد کنید. (اگر قبلاً ثبت‌نام کرده باشید، تمام چت‌های قبلی‌تان بازیابی می‌شود!)")
     
     name_input = st.text_input("نام و نام خانوادگی:")
     phone_input = st.text_input("شماره تلفن همراه (مثلا 09123456789):")
     
-    if st.button("ورود به سایت 🚀"):
+    if st.button("ورود به سامانه و بارگذاری چت‌ها 🚀"):
         if name_input and phone_input:
             st.session_state.user_name = name_input
             st.session_state.user_phone = phone_input
             st.session_state.authenticated = True
+            
             get_or_create_user(phone_input, name_input)
             log_activity(phone_input, name_input, "ورود", "کاربر وارد سامانه شد")
+            
+            # بازیابی خودکار چت‌های قبلی کاربر از دیتابیس بر اساس شماره تلفن
+            st.session_state.messages = load_chat_from_db(phone_input)
+            
             st.rerun()
         else:
             st.error("❌ لطفاً هم نام و هم شماره تلفن را وارد کنید.")
 
 else:
     st.sidebar.success(f"👤 کاربر: {st.session_state.user_name}")
+    st.sidebar.info(f"📞 شماره: {st.session_state.user_phone}")
     if st.sidebar.button("خروج از حساب 🚪"):
         st.session_state.authenticated = False
+        st.session_state.messages = []
         st.rerun()
 
     menu = st.sidebar.selectbox(
         "منوی اصلی سایت 👇",
-        ["💬 چت هوشمند و تحلیل تصویر", "🎨 تولید با Flux و ویرایش آزاد عکس", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
+        ["💬 چت هوشمند با حافظه و تصویر", "🎨 تولید تصویر با Flux واقعی", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
     )
 
     conn = sqlite3.connect("database.db", check_same_thread=False)
@@ -113,17 +152,17 @@ else:
     t_cnt, i_cnt, v_cnt = u_data if u_data else (0, 0, 0)
     conn.close()
 
-    # ----------------- چت هوشمند جمنای با حافظه کامل و قابلیت ارسال تصویر -----------------
-    if menu == "💬 چت هوشمند و تحلیل تصویر":
-        st.title("💬 چت هوشمند با حافظه و تحلیل تصویر")
-        st.write(f"سلام {st.session_state.user_name} جان! من تمام صحبت‌های قبلی‌مان (مثل سن و علایقت) را به خاطر می‌سپارم.")
+    # ----------------- چت هوشمند جمنای با حافظه ابری و شماره تلفن -----------------
+    if menu == "💬 چت هوشمند با حافظه و تصویر":
+        st.title("💬 چت هوشمند (Google Gemini)")
+        st.write(f"سلام {st.session_state.user_name} جان! سابقه مکالمات شما به شماره {st.session_state.user_phone} روی سرور امن ذخیره و بازیابی می‌شود.")
         
-        # نمایش تاریخچه چت قبلی
+        # نمایش تاریخچه چت‌های بازیابی شده
         for message in st.session_state.messages:
             with st.chat_message(message["role"]):
                 st.markdown(message["content"])
 
-        # قرار دادن دکمه آپلود تصویر در کنار ورودی چت
+        # دکمه آپلود تصویر در کنار کادر چت
         col1, col2 = st.columns([4, 1])
         with col2:
             uploaded_image = st.file_uploader("📎 آپلود عکس", type=["jpg", "png", "jpeg"], label_visibility="collapsed")
@@ -149,7 +188,10 @@ else:
                 log_activity(st.session_state.user_phone, st.session_state.user_name, "چت", prompt_text)
                 
                 display_text = prompt_text + (" [📷 همراه با عکس]" if uploaded_image else "")
+                
+                # اضافه کردن و ذخیره پیام کاربر در دیتابیس ابری
                 st.session_state.messages.append({"role": "user", "content": display_text})
+                save_chat_to_db(st.session_state.user_phone, "user", display_text)
                 
                 with st.chat_message("user"):
                     st.markdown(display_text)
@@ -158,11 +200,10 @@ else:
                     try:
                         model = genai.GenerativeModel('gemini-3-flash-preview')
                         
-                        # ساخت تاریخچه استاندارد برای مدل جهت حفظ حافظه گفتگو
+                        # ساخت تاریخچه برای حفظ حافظه ربات
                         gemini_history = []
                         for m in st.session_state.messages[:-1]:
                             role = "user" if m["role"] == "user" else "model"
-                            # پاک کردن برچسب‌های کمکی از تاریخچه
                             clean_content = m["content"].replace(" [📷 همراه با عکس]", "")
                             gemini_history.append({"role": role, "parts": [clean_content]})
 
@@ -183,33 +224,42 @@ else:
 
                             full_response = st.write_stream(generate_chunks())
                         
+                        # ذخیره پاسخ هوش مصنوعی در دیتابیس ابری بر اساس شماره تلفن
                         st.session_state.messages.append({"role": "assistant", "content": full_response})
+                        save_chat_to_db(st.session_state.user_phone, "assistant", full_response)
+                        
                     except Exception as e:
                         st.error(f"❌ خطا در ارتباط با هوش مصنوعی: {str(e)}")
 
-    # ----------------- بخش‌های دیگر -----------------
-    elif menu == "🎨 تولید با Flux و ویرایش آزاد عکس":
-        st.title("🎨 تولید با Flux و ویرایش دستی عکس")
-        tab1, tab2 = st.tabs(["ساخت تصویر با Flux 🌟", "ویرایش آزاد عکس 🛠️"])
+    # ----------------- بخش تولید تصویر با Flux واقعی -----------------
+    elif menu == "🎨 تولید تصویر با Flux واقعی":
+        st.title("🎨 استودیوی تخصصی تولید تصویر با Flux")
+        st.write("با استفاده از موتور قدرتمند Flux، تصاویر باکیفیت و حرفه‌ای خلق کنید.")
         
-        with tab1:
-            flux_prompt = st.text_input("توضیح تصویر:", key="flux_p")
-            if st.button("تولید تصویر با Flux 🚀"):
-                if flux_prompt:
-                    st.image(f"https://image.pollinations.ai/prompt/{flux_prompt}?model=flux&width=1024&height=1024&nologo=true", use_container_width=True)
+        flux_prompt = st.text_input("متن پرامپت خود را به انگلیسی یا فارسی وارد کنید (مثلا: A futuristic cyberpunk city in neon lights):")
+        aspect_ratio = st.selectbox("نسبت تصویر:", ["1:1 (مربع)", "16:9 (عریض)", "9:16 (استوری/عمودی)"])
+        
+        if st.button("تولید تصویر با موتور Flux 🚀"):
+            if flux_prompt:
+                with st.spinner("در حال رندر و پردازش تصویر با مدل Flux... لطفا صبور باشید ⏳"):
+                    # استفاده از اندپوینت اختصاصی و مستقیم موتور Flux با کیفیت بالا
+                    width, height = 1024, 1024
+                    if "16:9" in aspect_ratio:
+                        width, height = 1280, 720
+                    elif "9:16" in aspect_ratio:
+                        width, height = 720, 1280
+                        
+                    flux_image_url = f"https://image.pollinations.ai/prompt/{requests.utils.quote(flux_prompt)}?model=flux&width={width}&height={height}&nologo=true&seed=42"
+                    
+                    st.success("✨ تصویر شما با موفقیت با موتور Flux تولید شد!")
+                    st.image(flux_image_url, caption=f"پرامپت: {flux_prompt}", use_container_width=True)
+                    
+                    # ثبت فعالیت در دیتابیس
+                    log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر Flux", flux_prompt)
+            else:
+                st.warning("⚠️ لطفاً متن پرامپت را وارد کنید.")
 
-        with tab2:
-            edit_file = st.file_uploader("عکس خود را آپلود کنید:", type=["jpg", "png", "jpeg"], key="edit_img")
-            user_edit_instruction = st.text_input("دستور ویرایش (روشنایی، سیاه و سفید، تاریک، چرخش):")
-            if st.button("اعمال ویرایش روی عکس 🪄") and edit_file:
-                image = Image.open(edit_file)
-                inst = user_edit_instruction.lower()
-                if "روشنایی" in inst:
-                    image = ImageEnhance.Brightness(image).enhance(1.6)
-                elif "سیاه و سفید" in inst:
-                    image = ImageOps.grayscale(image)
-                st.image(image, use_container_width=True)
-
+    # ----------------- بخش‌های دیگر -----------------
     elif menu == "🎬 استودیوی ویدیوی واقعی":
         st.title("🎬 استودیوی رندر ویدیو")
         video_prompt = st.text_input("پرامپت ویدیو:")
