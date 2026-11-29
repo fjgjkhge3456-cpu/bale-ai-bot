@@ -2,6 +2,7 @@ import streamlit as st
 import sqlite3
 import datetime
 import os
+import random
 import requests
 import google.generativeai as genai
 from PIL import Image
@@ -125,9 +126,7 @@ if not st.session_state.authenticated:
             get_or_create_user(phone_input, name_input)
             log_activity(phone_input, name_input, "ورود", "کاربر وارد سامانه شد")
             
-            # بارگذاری کامل تاریخچه چت‌های کاربر از دیتابیس
             st.session_state.messages = load_chat_from_db(phone_input)
-            
             st.rerun()
         else:
             st.error("❌ لطفاً هم نام و هم شماره تلفن را وارد کنید.")
@@ -157,7 +156,6 @@ else:
         st.title("💬 چت هوشمند (Google Gemini)")
         st.write(f"سلام {st.session_state.user_name} جان! تاریخچه مکالمات شما به صورت دائمی با شماره {st.session_state.user_phone} ذخیره می‌شود.")
         
-        # نمایش چت‌های ذخیره‌شده
         for message in st.session_state.messages:
             with st.chat_message(message["role"]):
                 st.markdown(message["content"])
@@ -188,7 +186,6 @@ else:
                 
                 display_text = prompt_text + (" [📷 همراه با عکس]" if uploaded_image else "")
                 
-                # ثبت پیام کاربر در سشن و دیتابیس
                 st.session_state.messages.append({"role": "user", "content": display_text})
                 save_chat_to_db(st.session_state.user_phone, "user", display_text)
                 
@@ -222,33 +219,38 @@ else:
 
                             full_response = st.write_stream(generate_chunks())
                         
-                        # ثبت پاسخ ربات در سشن و دیتابیس
                         st.session_state.messages.append({"role": "assistant", "content": full_response})
                         save_chat_to_db(st.session_state.user_phone, "assistant", full_response)
                         
                     except Exception as e:
                         st.error(f"❌ خطا در ارتباط با هوش مصنوعی: {str(e)}")
 
-    # ----------------- بخش تولید تصویر با Flux واقعی -----------------
+    # ----------------- بخش تولید تصویر با Flux واقعی و کیفیت بالا -----------------
     elif menu == "🎨 تولید تصویر با Flux واقعی":
         st.title("🎨 استودیوی تخصصی تولید تصویر با Flux")
-        st.write("با استفاده از موتور قدرتمند Flux، تصاویر باکیفیت و حرفه‌ای خلق کنید.")
+        st.write("با استفاده از موتور قدرتمند Flux، تصاویر باکیفیت، فول‌اچ‌دی و حرفه‌ای خلق کنید.")
         
-        flux_prompt = st.text_input("متن پرامپت خود را وارد کنید (مثلا: A futuristic cyberpunk city):")
+        flux_prompt = st.text_input("متن پرامپت خود را وارد کنید (مثلا: A luxury BMW car parked in a futuristic city, ultra realistic):")
         aspect_ratio = st.selectbox("نسبت تصویر:", ["1:1 (مربع)", "16:9 (عریض)", "9:16 (استوری/عمودی)"])
         
         if st.button("تولید تصویر با موتور Flux 🚀"):
             if flux_prompt:
-                with st.spinner("در حال رندر و پردازش تصویر با مدل Flux... لطفا صبور باشید ⏳"):
+                with st.spinner("در حال رندر و پردازش تصویر با بالاترین کیفیت در موتور Flux... لطفا صبور باشید ⏳"):
                     width, height = 1024, 1024
                     if "16:9" in aspect_ratio:
                         width, height = 1280, 720
                     elif "9:16" in aspect_ratio:
                         width, height = 720, 1280
                         
-                    flux_image_url = f"https://image.pollinations.ai/prompt/{requests.utils.quote(flux_prompt)}?model=flux&width={width}&height={height}&nologo=true&seed=42"
+                    # بهینه‌سازی پرامپت برای بالا بردن گرافیک و جلوگیری از تار بودن یا کج و کوله شدن
+                    enhanced_prompt = f"{flux_prompt}, highly detailed, 8k resolution, photorealistic, sharp focus, masterpiece, professional photography, perfect anatomy and structure"
                     
-                    st.success("✨ تصویر شما با موفقیت با موتور Flux تولید شد!")
+                    # تولید کد تصادفی (Seed) برای این که هر بار عکس متفاوتی ساخته شود
+                    random_seed = random.randint(1, 9999999)
+                    
+                    flux_image_url = f"https://image.pollinations.ai/prompt/{requests.utils.quote(enhanced_prompt)}?model=flux&width={width}&height={height}&nologo=true&seed={random_seed}"
+                    
+                    st.success("✨ تصویر حرفه‌ای شما با موفقیت با موتور Flux تولید شد!")
                     st.image(flux_image_url, caption=f"پرامپت: {flux_prompt}", use_container_width=True)
                     
                     log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر Flux", flux_prompt)
