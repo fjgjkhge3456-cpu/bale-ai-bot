@@ -2,6 +2,7 @@ import streamlit as st
 import sqlite3
 import datetime
 import os
+import requests
 import google.generativeai as genai
 from PIL import Image
 
@@ -14,7 +15,7 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 if GEMINI_API_KEY:
     genai.configure(api_key=GEMINI_API_KEY)
 
-# راه‌اندازی دیتابیس با جدول ذخیره تاریخچه چت‌ها
+# راه‌اندازی دیتابیس با قابلیت ذخیره‌سازی دائمی تاریخچه چت‌ها
 def init_db():
     conn = sqlite3.connect("database.db", check_same_thread=False)
     cursor = conn.cursor()
@@ -38,7 +39,6 @@ def init_db():
             timestamp TEXT
         )
     """)
-    # جدول جدید برای ذخیره دائمی چت‌ها بر اساس شماره تلفن کاربر (مثل ChatGPT)
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS chat_history (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -108,10 +108,10 @@ def get_or_create_user(phone, name):
         conn.commit()
     conn.close()
 
-# ----------------- سیستم ورود با بازیابی خودکار چت‌ها -----------------
+# ----------------- سیستم ورود با بازیابی دائمی چت‌ها -----------------
 if not st.session_state.authenticated:
     st.title("🔐 ورود به هوش مصنوعی آرین")
-    st.write("لطفاً نام و شماره تلفن خود را وارد کنید. (اگر قبلاً ثبت‌نام کرده باشید، تمام چت‌های قبلی‌تان بازیابی می‌شود!)")
+    st.write("لطفاً نام و شماره تلفن خود را وارد کنید. با ورود مجدد با همین شماره، تمام چت‌های قبلی‌تان بازیابی می‌شود!")
     
     name_input = st.text_input("نام و نام خانوادگی:")
     phone_input = st.text_input("شماره تلفن همراه (مثلا 09123456789):")
@@ -125,7 +125,7 @@ if not st.session_state.authenticated:
             get_or_create_user(phone_input, name_input)
             log_activity(phone_input, name_input, "ورود", "کاربر وارد سامانه شد")
             
-            # بازیابی خودکار چت‌های قبلی کاربر از دیتابیس بر اساس شماره تلفن
+            # بارگذاری کامل تاریخچه چت‌های کاربر از دیتابیس
             st.session_state.messages = load_chat_from_db(phone_input)
             
             st.rerun()
@@ -152,17 +152,16 @@ else:
     t_cnt, i_cnt, v_cnt = u_data if u_data else (0, 0, 0)
     conn.close()
 
-    # ----------------- چت هوشمند جمنای با حافظه ابری و شماره تلفن -----------------
+    # ----------------- چت هوشمند جمنای با حافظه دائمی شماره تلفن -----------------
     if menu == "💬 چت هوشمند با حافظه و تصویر":
         st.title("💬 چت هوشمند (Google Gemini)")
-        st.write(f"سلام {st.session_state.user_name} جان! سابقه مکالمات شما به شماره {st.session_state.user_phone} روی سرور امن ذخیره و بازیابی می‌شود.")
+        st.write(f"سلام {st.session_state.user_name} جان! تاریخچه مکالمات شما به صورت دائمی با شماره {st.session_state.user_phone} ذخیره می‌شود.")
         
-        # نمایش تاریخچه چت‌های بازیابی شده
+        # نمایش چت‌های ذخیره‌شده
         for message in st.session_state.messages:
             with st.chat_message(message["role"]):
                 st.markdown(message["content"])
 
-        # دکمه آپلود تصویر در کنار کادر چت
         col1, col2 = st.columns([4, 1])
         with col2:
             uploaded_image = st.file_uploader("📎 آپلود عکس", type=["jpg", "png", "jpeg"], label_visibility="collapsed")
@@ -189,7 +188,7 @@ else:
                 
                 display_text = prompt_text + (" [📷 همراه با عکس]" if uploaded_image else "")
                 
-                # اضافه کردن و ذخیره پیام کاربر در دیتابیس ابری
+                # ثبت پیام کاربر در سشن و دیتابیس
                 st.session_state.messages.append({"role": "user", "content": display_text})
                 save_chat_to_db(st.session_state.user_phone, "user", display_text)
                 
@@ -200,7 +199,6 @@ else:
                     try:
                         model = genai.GenerativeModel('gemini-3-flash-preview')
                         
-                        # ساخت تاریخچه برای حفظ حافظه ربات
                         gemini_history = []
                         for m in st.session_state.messages[:-1]:
                             role = "user" if m["role"] == "user" else "model"
@@ -224,7 +222,7 @@ else:
 
                             full_response = st.write_stream(generate_chunks())
                         
-                        # ذخیره پاسخ هوش مصنوعی در دیتابیس ابری بر اساس شماره تلفن
+                        # ثبت پاسخ ربات در سشن و دیتابیس
                         st.session_state.messages.append({"role": "assistant", "content": full_response})
                         save_chat_to_db(st.session_state.user_phone, "assistant", full_response)
                         
@@ -236,13 +234,12 @@ else:
         st.title("🎨 استودیوی تخصصی تولید تصویر با Flux")
         st.write("با استفاده از موتور قدرتمند Flux، تصاویر باکیفیت و حرفه‌ای خلق کنید.")
         
-        flux_prompt = st.text_input("متن پرامپت خود را به انگلیسی یا فارسی وارد کنید (مثلا: A futuristic cyberpunk city in neon lights):")
+        flux_prompt = st.text_input("متن پرامپت خود را وارد کنید (مثلا: A futuristic cyberpunk city):")
         aspect_ratio = st.selectbox("نسبت تصویر:", ["1:1 (مربع)", "16:9 (عریض)", "9:16 (استوری/عمودی)"])
         
         if st.button("تولید تصویر با موتور Flux 🚀"):
             if flux_prompt:
                 with st.spinner("در حال رندر و پردازش تصویر با مدل Flux... لطفا صبور باشید ⏳"):
-                    # استفاده از اندپوینت اختصاصی و مستقیم موتور Flux با کیفیت بالا
                     width, height = 1024, 1024
                     if "16:9" in aspect_ratio:
                         width, height = 1280, 720
@@ -254,7 +251,6 @@ else:
                     st.success("✨ تصویر شما با موفقیت با موتور Flux تولید شد!")
                     st.image(flux_image_url, caption=f"پرامپت: {flux_prompt}", use_container_width=True)
                     
-                    # ثبت فعالیت در دیتابیس
                     log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر Flux", flux_prompt)
             else:
                 st.warning("⚠️ لطفاً متن پرامپت را وارد کنید.")
