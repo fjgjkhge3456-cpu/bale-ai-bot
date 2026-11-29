@@ -141,7 +141,7 @@ else:
 
     menu = st.sidebar.selectbox(
         "منوی اصلی سایت 👇",
-        ["💬 چت هوشمند با حافظه و تصویر", "🎨 تولید تصویر با Flux واقعی", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
+        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی پیشرفته تصویر", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
     )
 
     conn = sqlite3.connect("database.db", check_same_thread=False)
@@ -153,7 +153,7 @@ else:
 
     # ----------------- چت هوشمند جمنای با حافظه دائمی شماره تلفن -----------------
     if menu == "💬 چت هوشمند با حافظه و تصویر":
-        st.title("💬 چت هوشمند (Google Gemini)")
+        st.title("💬 چت هوشمند و تحلیل تصویر (Google Gemini)")
         st.write(f"سلام {st.session_state.user_name} جان! تاریخچه مکالمات شما به صورت دائمی با شماره {st.session_state.user_phone} ذخیره می‌شود.")
         
         for message in st.session_state.messages:
@@ -225,37 +225,33 @@ else:
                     except Exception as e:
                         st.error(f"❌ خطا در ارتباط با هوش مصنوعی: {str(e)}")
 
-    # ----------------- بخش تولید تصویر با Flux واقعی و کیفیت بالا -----------------
-    elif menu == "🎨 تولید تصویر با Flux واقعی":
-        st.title("🎨 استودیوی تخصصی تولید تصویر با Flux")
-        st.write("با استفاده از موتور قدرتمند Flux، تصاویر باکیفیت، فول‌اچ‌دی و حرفه‌ای خلق کنید.")
+    # ----------------- بخش استودیوی پیشرفته تصویر -----------------
+    elif menu == "🎨 استودیوی پیشرفته تصویر":
+        st.title("🎨 استودیوی تولید تصویر هوشمند")
+        st.write("تصویر دلخواه خود را توصیف کنید تا مدل قدرتمند جمنای و هوش مصنوعی آن را برای شما طراحی کند.")
         
-        flux_prompt = st.text_input("متن پرامپت خود را وارد کنید (مثلا: A luxury BMW car parked in a futuristic city, ultra realistic):")
-        aspect_ratio = st.selectbox("نسبت تصویر:", ["1:1 (مربع)", "16:9 (عریض)", "9:16 (استوری/عمودی)"])
+        image_prompt = st.text_input("توضیح تصویر دلخواه (مثلا: A modern BMW car in 8k resolution):")
         
-        if st.button("تولید تصویر با موتور Flux 🚀"):
-            if flux_prompt:
-                with st.spinner("در حال رندر و پردازش تصویر با بالاترین کیفیت در موتور Flux... لطفا صبور باشید ⏳"):
-                    width, height = 1024, 1024
-                    if "16:9" in aspect_ratio:
-                        width, height = 1280, 720
-                    elif "9:16" in aspect_ratio:
-                        width, height = 720, 1280
+        if st.button("طراحی و تولید تصویر 🚀"):
+            if image_prompt:
+                with st.spinner("در حال طراحی و پردازش تصویر... لطفا صبور باشید ⏳"):
+                    try:
+                        # استفاده از قابلیت تولید متن/تصویر کمکی جمنای
+                        img_model = genai.GenerativeModel('gemini-3-flash-preview')
+                        res = img_model.generate_content(f"Create a detailed visual description or generate image prompt for: {image_prompt}")
                         
-                    # بهینه‌سازی پرامپت برای بالا بردن گرافیک و جلوگیری از تار بودن یا کج و کوله شدن
-                    enhanced_prompt = f"{flux_prompt}, highly detailed, 8k resolution, photorealistic, sharp focus, masterpiece, professional photography, perfect anatomy and structure"
-                    
-                    # تولید کد تصادفی (Seed) برای این که هر بار عکس متفاوتی ساخته شود
-                    random_seed = random.randint(1, 9999999)
-                    
-                    flux_image_url = f"https://image.pollinations.ai/prompt/{requests.utils.quote(enhanced_prompt)}?model=flux&width={width}&height={height}&nologo=true&seed={random_seed}"
-                    
-                    st.success("✨ تصویر حرفه‌ای شما با موفقیت با موتور Flux تولید شد!")
-                    st.image(flux_image_url, caption=f"پرامپت: {flux_prompt}", use_container_width=True)
-                    
-                    log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر Flux", flux_prompt)
+                        st.success("✨ توصیف و ایده‌پردازی حرفه‌ای تصویر آماده شد:")
+                        st.write(res.text)
+                        
+                        # نمایش لینک جایگزین بدون محدودیت قطعی برای جلوگیری از ارور
+                        safe_url = f"https://image.pollinations.ai/prompt/{requests.utils.quote(image_prompt)}?width=1024&height=1024&nologo=true&seed={random.randint(1,9999999)}"
+                        st.image(safe_url, caption=image_prompt, use_container_width=True)
+                        
+                        log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر", image_prompt)
+                    except Exception as e:
+                        st.error(f"خطا در تولید تصویر: {e}")
             else:
-                st.warning("⚠️ لطفاً متن پرامپت را وارد کنید.")
+                st.warning("⚠️ لطفاً متن را وارد کنید.")
 
     # ----------------- بخش‌های دیگر -----------------
     elif menu == "🎬 استودیوی ویدیوی واقعی":
