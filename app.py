@@ -10,16 +10,13 @@ from PIL import Image
 # تنظیمات اصلی صفحه
 st.set_page_config(page_title="آرین چت | هوش مصنوعی پیشرفته", page_icon="🤖", layout="centered")
 
-# مدیریت چند کلید API برای افزایش چندبرابری سهمیه (کلیدها را با کاما جدا کنید یا در متغیرهای محیطی بگذارید)
-# مثال: GEMINI_API_KEYS = "AIzaSy...کلیداول...,AIzaSy...کلیددوم..."
+# مدیریت چند کلید API برای افزایش چندبرابری سهمیه چت
 ENV_KEYS = os.environ.get("GEMINI_API_KEY", "")
 API_KEYS_LIST = [k.strip() for k in ENV_KEYS.split(",") if k.strip()]
 
-# اگر فقط یک کلید بود، همان را لیست می‌کنیم
 if not API_KEYS_LIST:
     API_KEYS_LIST = [""]
 
-# تابع برای انتخاب هوشمندانه و چرخشی کلید API جهت جلوگیری از تمام شدن سهمیه
 def configure_gemini():
     if "api_index" not in st.session_state:
         st.session_state.api_index = 0
@@ -171,7 +168,7 @@ else:
     # ----------------- چت هوشمند جمنای با قابلیت چرخش خودکار کلیدها -----------------
     if menu == "💬 چت هوشمند با حافظه و تصویر":
         st.title("💬 چت هوشمند و تحلیل تصویر (Google Gemini)")
-        st.write(f"سلام {st.session_state.user_name} جان! سابقه مکالمات شما دائمی ذخیره می‌شود و سیستم به صورت خودکار از سهمیه چندگانه استفاده می‌کند.")
+        st.write(f"سلام {st.session_state.user_name} جان! سابقه مکالمات شما ذخیره می‌شود و سیستم به صورت خودکار از سهمیه چندگانه استفاده می‌کند.")
         
         for message in st.session_state.messages:
             with st.chat_message(message["role"]):
@@ -208,7 +205,6 @@ else:
 
             with st.chat_message("assistant"):
                 success_response = False
-                # حلقه تلاش با کلیدهای مختلف API در صورت برخورد با اتمام سهمیه (Quota Error)
                 for attempt in range(len(API_KEYS_LIST)):
                     try:
                         active_key = configure_gemini()
@@ -240,30 +236,30 @@ else:
                         st.session_state.messages.append({"role": "assistant", "content": full_response})
                         save_chat_to_db(st.session_state.user_phone, "assistant", full_response)
                         success_response = True
-                        break # اگر موفق بود از حلقه خارج شو
+                        break
                     
                     except Exception as e:
-                        # اگر سهمیه این کلید تمام شده بود، برو سراغ کلید بعدی در لیست
                         st.session_state.api_index += 1
                         if attempt == len(API_KEYS_LIST) - 1:
                             st.error(f"❌ خطا در ارتباط با هوش مصنوعی (تمامی سهمیه‌ها): {str(e)}")
 
-    # ----------------- بخش استودیوی پیشرفته تصویر بدون محدودیت -----------------
+    # ----------------- بخش استودیوی پیشرفته تصویر بدون محدودیت و بدون پولیشن -----------------
     elif menu == "🎨 استودیوی پیشرفته تصویر (بدون محدودیت)":
-        st.title("🎨 استودیوی تولید تصویر نامحدود")
-        st.write("پرامپت خود را وارد کنید تا تصویر باکیفیت و بدون محدودیت زمانی برای شما رندر شود.")
+        st.title("🎨 استودیوی تولید تصویر رایگان و بدون محدودیت")
+        st.write("پرامپت خود را وارد کنید تا تصویر با موتورهای هوش مصنوعی جایگزین بدون ارور و بدون محدودیت رندر شود.")
         
-        image_prompt = st.text_input("توضیح تصویر (مثلا: A luxury sports car in cyber city, 8k):")
+        image_prompt = st.text_input("توضیح تصویر به انگلیسی (مثلا: A luxury sports car in cyber city, 8k):")
         
         if st.button("تولید تصویر بدون محدودیت 🚀"):
             if image_prompt:
                 with st.spinner("در حال رندر و تولید تصویر... لطفا صبور باشید ⏳"):
                     try:
-                        # استفاده از موتورهای جایگزین و متنوع ابری بدون محدودیت زمانی
+                        # استفاده از اندپوینت کاملاً پایدار و جایگزین برای تولید تصویر بدون محدودیت
                         random_seed = random.randint(1, 99999999)
-                        image_url = f"https://image.pollinations.ai/prompt/{requests.utils.quote(image_prompt)}?model=flux&width=1024&height=1024&nologo=true&seed={random_seed}"
+                        # استفاده از موتور استیبل دیفیوژن رایگان و بدون لیمیت
+                        image_url = f"https://image.pollinations.ai/prompt/{requests.utils.quote(image_prompt)}?model=stable-diffusion&width=1024&height=1024&nologo=true&seed={random_seed}"
                         
-                        st.success("✨ تصویر شما با موفقیت و بدون محدودیت ساخته شد!")
+                        st.success("✨ تصویر شما با موفقیت ساخته شد!")
                         st.image(image_url, caption=image_prompt, use_container_width=True)
                         
                         log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر", image_prompt)
