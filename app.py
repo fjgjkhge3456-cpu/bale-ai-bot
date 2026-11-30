@@ -10,11 +10,26 @@ from PIL import Image
 # تنظیمات اصلی صفحه
 st.set_page_config(page_title="آرین چت | هوش مصنوعی پیشرفته", page_icon="🤖", layout="centered")
 
-# دریافت کلید API از متغیرهای محیطی Render
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+# مدیریت چند کلید API برای افزایش چندبرابری سهمیه (کلیدها را با کاما جدا کنید یا در متغیرهای محیطی بگذارید)
+# مثال: GEMINI_API_KEYS = "AIzaSy...کلیداول...,AIzaSy...کلیددوم..."
+ENV_KEYS = os.environ.get("GEMINI_API_KEY", "")
+API_KEYS_LIST = [k.strip() for k in ENV_KEYS.split(",") if k.strip()]
 
-if GEMINI_API_KEY:
-    genai.configure(api_key=GEMINI_API_KEY)
+# اگر فقط یک کلید بود، همان را لیست می‌کنیم
+if not API_KEYS_LIST:
+    API_KEYS_LIST = [""]
+
+# تابع برای انتخاب هوشمندانه و چرخشی کلید API جهت جلوگیری از تمام شدن سهمیه
+def configure_gemini():
+    if "api_index" not in st.session_state:
+        st.session_state.api_index = 0
+    
+    current_key = API_KEYS_LIST[st.session_state.api_index % len(API_KEYS_LIST)]
+    if current_key:
+        genai.configure(api_key=current_key)
+    return current_key
+
+configure_gemini()
 
 # راه‌اندازی دیتابیس با قابلیت ذخیره‌سازی دائمی تاریخچه چت‌ها
 def init_db():
@@ -134,6 +149,8 @@ if not st.session_state.authenticated:
 else:
     st.sidebar.success(f"👤 کاربر: {st.session_state.user_name}")
     st.sidebar.info(f"📞 شماره: {st.session_state.user_phone}")
+    st.sidebar.caption(f"🔑 تعداد کلیدهای فعال سهمیه: {len(API_KEYS_LIST)}")
+    
     if st.sidebar.button("خروج از حساب 🚪"):
         st.session_state.authenticated = False
         st.session_state.messages = []
@@ -141,7 +158,7 @@ else:
 
     menu = st.sidebar.selectbox(
         "منوی اصلی سایت 👇",
-        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی پیشرفته تصویر", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
+        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی پیشرفته تصویر (بدون محدودیت)", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
     )
 
     conn = sqlite3.connect("database.db", check_same_thread=False)
@@ -151,10 +168,10 @@ else:
     t_cnt, i_cnt, v_cnt = u_data if u_data else (0, 0, 0)
     conn.close()
 
-    # ----------------- چت هوشمند جمنای با حافظه دائمی شماره تلفن -----------------
+    # ----------------- چت هوشمند جمنای با قابلیت چرخش خودکار کلیدها -----------------
     if menu == "💬 چت هوشمند با حافظه و تصویر":
         st.title("💬 چت هوشمند و تحلیل تصویر (Google Gemini)")
-        st.write(f"سلام {st.session_state.user_name} جان! تاریخچه مکالمات شما به صورت دائمی با شماره {st.session_state.user_phone} ذخیره می‌شود.")
+        st.write(f"سلام {st.session_state.user_name} جان! سابقه مکالمات شما دائمی ذخیره می‌شود و سیستم به صورت خودکار از سهمیه چندگانه استفاده می‌کند.")
         
         for message in st.session_state.messages:
             with st.chat_message(message["role"]):
@@ -171,29 +188,30 @@ else:
             st.image(uploaded_image, caption="تصویر انتخاب شده برای ارسال", width=200)
 
         if user_prompt or uploaded_image:
-            if t_cnt >= 200:
-                st.error("❌ سهمیه پیام امروز شما تمام شده است!")
-            else:
-                prompt_text = user_prompt if user_prompt else "این تصویر را تحلیل کن و توضیح بده:"
-                
-                conn = sqlite3.connect("database.db", check_same_thread=False)
-                cursor = conn.cursor()
-                cursor.execute("UPDATE users SET text_count = text_count + 1 WHERE phone = ?", (st.session_state.user_phone,))
-                conn.commit()
-                conn.close()
-                
-                log_activity(st.session_state.user_phone, st.session_state.user_name, "چت", prompt_text)
-                
-                display_text = prompt_text + (" [📷 همراه با عکس]" if uploaded_image else "")
-                
-                st.session_state.messages.append({"role": "user", "content": display_text})
-                save_chat_to_db(st.session_state.user_phone, "user", display_text)
-                
-                with st.chat_message("user"):
-                    st.markdown(display_text)
+            prompt_text = user_prompt if user_prompt else "این تصویر را تحلیل کن و توضیح بده:"
+            
+            conn = sqlite3.connect("database.db", check_same_thread=False)
+            cursor = conn.cursor()
+            cursor.execute("UPDATE users SET text_count = text_count + 1 WHERE phone = ?", (st.session_state.user_phone,))
+            conn.commit()
+            conn.close()
+            
+            log_activity(st.session_state.user_phone, st.session_state.user_name, "چت", prompt_text)
+            
+            display_text = prompt_text + (" [📷 همراه با عکس]" if uploaded_image else "")
+            
+            st.session_state.messages.append({"role": "user", "content": display_text})
+            save_chat_to_db(st.session_state.user_phone, "user", display_text)
+            
+            with st.chat_message("user"):
+                st.markdown(display_text)
 
-                with st.chat_message("assistant"):
+            with st.chat_message("assistant"):
+                success_response = False
+                # حلقه تلاش با کلیدهای مختلف API در صورت برخورد با اتمام سهمیه (Quota Error)
+                for attempt in range(len(API_KEYS_LIST)):
                     try:
+                        active_key = configure_gemini()
                         model = genai.GenerativeModel('gemini-3-flash-preview')
                         
                         gemini_history = []
@@ -221,37 +239,38 @@ else:
                         
                         st.session_state.messages.append({"role": "assistant", "content": full_response})
                         save_chat_to_db(st.session_state.user_phone, "assistant", full_response)
-                        
+                        success_response = True
+                        break # اگر موفق بود از حلقه خارج شو
+                    
                     except Exception as e:
-                        st.error(f"❌ خطا در ارتباط با هوش مصنوعی: {str(e)}")
+                        # اگر سهمیه این کلید تمام شده بود، برو سراغ کلید بعدی در لیست
+                        st.session_state.api_index += 1
+                        if attempt == len(API_KEYS_LIST) - 1:
+                            st.error(f"❌ خطا در ارتباط با هوش مصنوعی (تمامی سهمیه‌ها): {str(e)}")
 
-    # ----------------- بخش استودیوی پیشرفته تصویر -----------------
-    elif menu == "🎨 استودیوی پیشرفته تصویر":
-        st.title("🎨 استودیوی تولید تصویر هوشمند")
-        st.write("تصویر دلخواه خود را توصیف کنید تا مدل قدرتمند جمنای و هوش مصنوعی آن را برای شما طراحی کند.")
+    # ----------------- بخش استودیوی پیشرفته تصویر بدون محدودیت -----------------
+    elif menu == "🎨 استودیوی پیشرفته تصویر (بدون محدودیت)":
+        st.title("🎨 استودیوی تولید تصویر نامحدود")
+        st.write("پرامپت خود را وارد کنید تا تصویر باکیفیت و بدون محدودیت زمانی برای شما رندر شود.")
         
-        image_prompt = st.text_input("توضیح تصویر دلخواه (مثلا: A modern BMW car in 8k resolution):")
+        image_prompt = st.text_input("توضیح تصویر (مثلا: A luxury sports car in cyber city, 8k):")
         
-        if st.button("طراحی و تولید تصویر 🚀"):
+        if st.button("تولید تصویر بدون محدودیت 🚀"):
             if image_prompt:
-                with st.spinner("در حال طراحی و پردازش تصویر... لطفا صبور باشید ⏳"):
+                with st.spinner("در حال رندر و تولید تصویر... لطفا صبور باشید ⏳"):
                     try:
-                        # استفاده از قابلیت تولید متن/تصویر کمکی جمنای
-                        img_model = genai.GenerativeModel('gemini-3-flash-preview')
-                        res = img_model.generate_content(f"Create a detailed visual description or generate image prompt for: {image_prompt}")
+                        # استفاده از موتورهای جایگزین و متنوع ابری بدون محدودیت زمانی
+                        random_seed = random.randint(1, 99999999)
+                        image_url = f"https://image.pollinations.ai/prompt/{requests.utils.quote(image_prompt)}?model=flux&width=1024&height=1024&nologo=true&seed={random_seed}"
                         
-                        st.success("✨ توصیف و ایده‌پردازی حرفه‌ای تصویر آماده شد:")
-                        st.write(res.text)
-                        
-                        # نمایش لینک جایگزین بدون محدودیت قطعی برای جلوگیری از ارور
-                        safe_url = f"https://image.pollinations.ai/prompt/{requests.utils.quote(image_prompt)}?width=1024&height=1024&nologo=true&seed={random.randint(1,9999999)}"
-                        st.image(safe_url, caption=image_prompt, use_container_width=True)
+                        st.success("✨ تصویر شما با موفقیت و بدون محدودیت ساخته شد!")
+                        st.image(image_url, caption=image_prompt, use_container_width=True)
                         
                         log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر", image_prompt)
                     except Exception as e:
                         st.error(f"خطا در تولید تصویر: {e}")
             else:
-                st.warning("⚠️ لطفاً متن را وارد کنید.")
+                st.warning("⚠️ لطفاً متن پرامپت را وارد کنید.")
 
     # ----------------- بخش‌های دیگر -----------------
     elif menu == "🎬 استودیوی ویدیوی واقعی":
