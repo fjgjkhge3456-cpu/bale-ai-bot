@@ -3,21 +3,22 @@ import sqlite3
 import datetime
 import os
 import google.generativeai as genai
+from openai import OpenAI
 from PIL import Image
 from io import BytesIO
 
 # تنظیمات اصلی صفحه
 st.set_page_config(page_title="آرین چت | هوش مصنوعی پیشرفته", page_icon="🤖", layout="centered")
 
-# مدیریت ۵ کلید API برای چرخش خودکار و عدم اتمام سهمیه چت و تصویر
+# مدیریت کلیدهای جمنای برای چت
 ENV_KEYS = os.environ.get("GEMINI_API_KEY", "")
 API_KEYS_LIST = [k.strip() for k in ENV_KEYS.split(",") if k.strip()]
 
 if not API_KEYS_LIST:
     API_KEYS_LIST = [""]
 
-def get_gemini_model(model_name='gemini-3-flash-preview'):
-    """سیستم هوشمند چرخش بین ۵ کلید برای جلوگیری از اتمام سهمیه (خطای 429)"""
+def get_gemini_model():
+    """سیستم هوشمند چرخش بین ۵ کلید برای جلوگیری از اتمام سهمیه چت"""
     if "api_index" not in st.session_state:
         st.session_state.api_index = 0
         
@@ -27,14 +28,14 @@ def get_gemini_model(model_name='gemini-3-flash-preview'):
         try:
             if current_key:
                 genai.configure(api_key=current_key)
-            model = genai.GenerativeModel(model_name)
+            model = genai.GenerativeModel('gemini-3-flash-preview')
             st.session_state.api_index = current_index
             return model
         except Exception:
             continue
             
     genai.configure(api_key=API_KEYS_LIST[0])
-    return genai.GenerativeModel(model_name)
+    return genai.GenerativeModel('gemini-3-flash-preview')
 
 # راه‌اندازی دیتابیس با قابلیت ذخیره‌سازی دائمی تاریخچه چت‌ها
 def init_db():
@@ -154,7 +155,7 @@ if not st.session_state.authenticated:
 else:
     st.sidebar.success(f"👤 کاربر: {st.session_state.user_name}")
     st.sidebar.info(f"📞 شماره: {st.session_state.user_phone}")
-    st.sidebar.caption(f"🔑 تعداد کلیدهای فعال سهمیه: {len(API_KEYS_LIST)}")
+    st.sidebar.caption(f"🔑 تعداد کلیدهای فعال سهمیه چت: {len(API_KEYS_LIST)}")
     
     if st.sidebar.button("خروج از حساب 🚪"):
         st.session_state.authenticated = False
@@ -163,7 +164,7 @@ else:
 
     menu = st.sidebar.selectbox(
         "منوی اصلی سایت 👇",
-        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی Gemini 2.5 Flash Image", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
+        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی تصویرساز Sunburst", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
     )
 
     conn = sqlite3.connect("database.db", check_same_thread=False)
@@ -173,7 +174,7 @@ else:
     t_cnt, i_cnt, v_cnt = u_data if u_data else (0, 0, 0)
     conn.close()
 
-    # ----------------- چت هوشمند جمنای (کاملاً دست‌نخورده و پایدار) -----------------
+    # ----------------- چت هوشمند جمنای (کاملاً سالم و پایدار با ۵ کلید) -----------------
     if menu == "💬 چت هوشمند با حافظه و تصویر":
         st.title("💬 چت هوشمند و تحلیل تصویر (Google Gemini)")
         st.write(f"سلام {st.session_state.user_name} جان! سیستم از ۵ کلید سهمیه به صورت چرخشی استفاده می‌کند.")
@@ -215,7 +216,7 @@ else:
                 success_response = False
                 for attempt in range(len(API_KEYS_LIST)):
                     try:
-                        model = get_gemini_model('gemini-3-flash-preview')
+                        model = get_gemini_model()
                         
                         gemini_history = []
                         for m in st.session_state.messages[:-1]:
@@ -250,60 +251,40 @@ else:
                         if attempt == len(API_KEYS_LIST) - 1:
                             st.error(f"❌ خطا در ارتباط با هوش مصنوعی (تمامی سهمیه‌ها مصرف شده‌اند): {str(e)}")
 
-    # ----------------- استودیوی تصویرساز Gemini 2.5 Flash Image با چرخش خودکار ۵ کلید -----------------
-    elif menu == "🎨 استودیوی Gemini 2.5 Flash Image":
-        st.title("🎨 استودیوی تولید تصویر (متصل به مدل gemini-2.5-flash-image با چرخش کلیدها)")
-        st.write("پرامپت خود را وارد کنید تا سیستم به صورت خودکار بین ۵ کلید سهمیه بچرخد و تصویر را رندر کند.")
+    # ----------------- استودیوی تصویرساز gpt-image-2.5-sunburst -----------------
+    elif menu == "🎨 استودیوی تصویرساز Sunburst":
+        st.title("🎨 استودیوی تولید تصویر (gpt-image-2.5-sunburst)")
+        st.write("پرامپت خود را وارد کنید تا تصویر با بالاترین کیفیت توسط مدل gpt-image-2.5-sunburst ساخته شود.")
         
         image_prompt = st.text_input("توضیح و پرامپت تصویر مورد نظر (فارسی یا انگلیسی):")
         
-        if st.button("تولید تصویر با جمنای 🚀"):
+        if st.button("تولید تصویر با Sunburst 🚀"):
             if image_prompt:
-                with st.spinner("در حال استفاده از سیستم چرخش کلیدها و تولید تصویر با جمنای... لطفا صبور باشید ⏳"):
-                    success_img = False
-                    for attempt in range(len(API_KEYS_LIST)):
-                        try:
-                            # استفاده از سیستم چرخش کلید برای مدل تصویرساز
-                            model = get_gemini_model('gemini-2.5-flash-image')
-                            response = model.generate_content(image_prompt)
+                with st.spinner("در حال ارتباط با API و رندر تصویر با مدل gpt-image-2.5-sunburst... لطفا صبور باشید ⏳"):
+                    try:
+                        openai_api_key = os.environ.get("OPENAI_API_KEY", "")
+                        if not openai_api_key:
+                            st.error("❌ کلید OPENAI_API_KEY در تنظیمات محیطی Render تعریف نشده است!")
+                        else:
+                            client = OpenAI(api_key=openai_api_key)
                             
-                            generated_image = None
-                            if hasattr(response, 'parts'):
-                                for part in response.parts:
-                                    if hasattr(part, 'inline_data') and part.inline_data:
-                                        generated_image = Image.open(BytesIO(part.inline_data.data))
-                                        break
+                            # درخواست تولید تصویر به مدل اختصاصی gpt-image-2.5-sunburst
+                            response = client.images.generate(
+                                model="gpt-image-2.5-sunburst",
+                                prompt=image_prompt,
+                                size="1024x1024",
+                                quality="standard",
+                                n=1,
+                            )
                             
-                            if not generated_image and hasattr(response, 'candidates'):
-                                for candidate in response.candidates:
-                                    if candidate.content and candidate.content.parts:
-                                        for part in candidate.content.parts:
-                                            if hasattr(part, 'inline_data') and part.inline_data:
-                                                generated_image = Image.open(BytesIO(part.inline_data.data))
-                                                break
-                                    if generated_image:
-                                        break
-
-                            if generated_image:
-                                st.success("✨ تصویر با موفقیت و چرخش صحیح کلیدها ساخته شد!")
-                                st.image(generated_image, caption=image_prompt, use_container_width=True)
-                                log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر Gemini 2.5 Flash چرخش کلید", image_prompt)
-                                success_img = True
-                                break
-                            else:
-                                if response and response.text:
-                                    st.info("پاسخ مدل:")
-                                    st.markdown(response.text)
-                                    success_img = True
-                                    break
-                        except Exception as e:
-                            # اگر کلید فعلی ارور داد، برو سراغ کلید بعدی
-                            st.session_state.api_index += 1
-                            if attempt == len(API_KEYS_LIST) - 1:
-                                st.error(f"❌ خطا در تمامی کلیدها: {str(e)}")
-                    
-                    if not success_img:
-                        st.error("❌ تصویر تولید نشد. لطفاً مجدد روی دکمه کلیک کنید.")
+                            image_url = response.data[0].url
+                            
+                            st.success("✨ تصویر شما با موفقیت توسط gpt-image-2.5-sunburst ساخته شد!")
+                            st.image(image_url, caption=image_prompt, use_container_width=True)
+                            
+                            log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر Sunburst", image_prompt)
+                    except Exception as e:
+                        st.error(f"❌ خطا در ارتباط با API: {e}")
             else:
                 st.warning("⚠️ لطفاً متن پرامپت را وارد کنید.")
 
