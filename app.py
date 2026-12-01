@@ -163,7 +163,7 @@ else:
 
     menu = st.sidebar.selectbox(
         "منوی اصلی سایت 👇",
-        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی Gemini 3.1 Flash-Lite Image", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
+        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی Gemini 2.5 Flash Image", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
     )
 
     conn = sqlite3.connect("database.db", check_same_thread=False)
@@ -250,21 +250,21 @@ else:
                         if attempt == len(API_KEYS_LIST) - 1:
                             st.error(f"❌ خطا در ارتباط با هوش مصنوعی (تمامی سهمیه‌ها مصرف شده‌اند): {str(e)}")
 
-    # ----------------- استودیوی تصویرساز Gemini 3.1 Flash-Lite Image -----------------
-    elif menu == "🎨 استودیوی Gemini 3.1 Flash-Lite Image":
-        st.title("🎨 استودیوی تولید تصویر (متصل به مدل gemini-3.1-flash-lite-image)")
+    # ----------------- استودیوی تصویرساز Gemini 2.5 Flash Image -----------------
+    elif menu == "🎨 استودیوی Gemini 2.5 Flash Image":
+        st.title("🎨 استودیوی تولید تصویر (متصل به مدل gemini-2.5-flash-image)")
         st.write("پرامپت خود را وارد کنید تا تصویر باکیفیت بالا توسط مدل تصویرساز گوگل رندر شود.")
         
         image_prompt = st.text_input("توضیح و پرامپت تصویر مورد نظر (فارسی یا انگلیسی):")
         
         if st.button("تولید تصویر با جمنای 🚀"):
             if image_prompt:
-                with st.spinner("در حال ارتباط با مدل gemini-3.1-flash-lite-image و تولید تصویر... لطفا صبور باشید ⏳"):
+                with st.spinner("در حال ارتباط با مدل gemini-2.5-flash-image و تولید تصویر... لطفا صبور باشید ⏳"):
                     success_img = False
                     for attempt in range(len(API_KEYS_LIST)):
                         try:
-                            # اتصال بخش تصویر به مدل gemini-3.1-flash-lite-image با چرخش کلیدها
-                            model = get_gemini_model('gemini-3.1-flash-lite-image')
+                            # اتصال بخش تصویر به مدل gemini-2.5-flash-image با چرخش کلیدها
+                            model = get_gemini_model('gemini-2.5-flash-image')
                             response = model.generate_content(image_prompt)
                             
                             generated_image = None
@@ -285,9 +285,9 @@ else:
                                         break
 
                             if generated_image:
-                                st.success("✨ تصویر با موفقیت توسط Gemini 3.1 Flash-Lite Image ساخته شد!")
+                                st.success("✨ تصویر با موفقیت توسط Gemini 2.5 Flash Image ساخته شد!")
                                 st.image(generated_image, caption=image_prompt, use_container_width=True)
-                                log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر Gemini 3.1 Flash-Lite", image_prompt)
+                                log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر Gemini 2.5 Flash", image_prompt)
                                 success_img = True
                                 break
                             else:
