@@ -16,7 +16,7 @@ if not API_KEYS_LIST:
     API_KEYS_LIST = [""]
 
 def get_gemini_model():
-    """تابع هوشمند برای چرخش خودکار کلیدها در صورت اتمام سهمیه"""
+    """تابع هوشمند برای چرخش خودکار کلیدها در صورت اتمام سهمیه (خطای 429)"""
     if "api_index" not in st.session_state:
         st.session_state.api_index = 0
         
@@ -25,13 +25,13 @@ def get_gemini_model():
         try:
             if current_key:
                 genai.configure(api_key=current_key)
-            # استفاده از مدل پایدار و استاندارد gemini-1.5-flash
-            model = genai.GenerativeModel('gemini-1.5-flash')
+            # استفاده از مدل gemini-3-flash-preview به درخواست شما
+            model = genai.GenerativeModel('gemini-3-flash-preview')
             return model
         except Exception:
             st.session_state.api_index += 1
             
-    return genai.GenerativeModel('gemini-1.5-flash')
+    return genai.GenerativeModel('gemini-3-flash-preview')
 
 # راه‌اندازی دیتابیس با قابلیت ذخیره‌سازی دائمی تاریخچه چت‌ها
 def init_db():
