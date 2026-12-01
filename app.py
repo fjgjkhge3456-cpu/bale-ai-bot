@@ -16,7 +16,7 @@ if not API_KEYS_LIST:
     API_KEYS_LIST = [""]
 
 def get_gemini_model():
-    """تابع هوشمند برای چرخش خودکار کلیدها در صورت اتمام سهمیه (خطای 429)"""
+    """تابع هوشمند برای چرخش خودکار کلیدها در صورت اتمام سهمیه"""
     if "api_index" not in st.session_state:
         st.session_state.api_index = 0
         
@@ -25,14 +25,13 @@ def get_gemini_model():
         try:
             if current_key:
                 genai.configure(api_key=current_key)
-            # تست اتصال یا ساخت مدل
-            model = genai.GenerativeModel('gemini-3-flash-preview')
+            # استفاده از مدل پایدار و استاندارد gemini-1.5-flash
+            model = genai.GenerativeModel('gemini-1.5-flash')
             return model
         except Exception:
-            # اگر کلید فعلی ارور داد، برو سراغ کلید بعدی
             st.session_state.api_index += 1
             
-    return genai.GenerativeModel('gemini-3-flash-preview')
+    return genai.GenerativeModel('gemini-1.5-flash')
 
 # راه‌اندازی دیتابیس با قابلیت ذخیره‌سازی دائمی تاریخچه چت‌ها
 def init_db():
@@ -211,7 +210,6 @@ else:
 
             with st.chat_message("assistant"):
                 success_response = False
-                # تلاش با چرخش خودکار بین کلیدهای مختلف در صورت برخورد با محدودیت سهمیه
                 for attempt in range(len(API_KEYS_LIST)):
                     try:
                         model = get_gemini_model()
@@ -245,7 +243,6 @@ else:
                         break
                     
                     except Exception as e:
-                        # اگر سهمیه این کلید تمام شد، شاخص را جلو ببر تا با کلید بعدی تست کند
                         st.session_state.api_index += 1
                         if attempt == len(API_KEYS_LIST) - 1:
                             st.error(f"❌ خطا در ارتباط با هوش مصنوعی (تمامی سهمیه‌ها مصرف شده‌اند): {str(e)}")
