@@ -156,7 +156,7 @@ else:
 
     menu = st.sidebar.selectbox(
         "منوی اصلی سایت 👇",
-        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی پیشرفته تصویر (نامحدود)", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
+        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی تولید تصویر Flux", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
     )
 
     conn = sqlite3.connect("database.db", check_same_thread=False)
@@ -244,33 +244,33 @@ else:
                         if attempt == len(API_KEYS_LIST) - 1:
                             st.error(f"❌ خطا در ارتباط با هوش مصنوعی (تمامی سهمیه‌ها): {str(e)}")
 
-    # ----------------- بخش استودیوی پیشرفته تصویر (متصل به Perchance) -----------------
-    elif menu == "🎨 استودیوی پیشرفته تصویر (نامحدود)":
-        st.title("🎨 استودیوی تولید تصویر رایگان و بدون محدودیت")
-        st.write("پرامپت خود را وارد کنید تا تصویر باکیفیت و بدون هیچ‌گونه محدودیت یا ارور برای شما رندر شود.")
+    # ----------------- بخش استودیوی اختصاصی تولید تصویر با موتور Flux -----------------
+    elif menu == "🎨 استودیوی تولید تصویر Flux":
+        st.title("🎨 استودیوی تخصصی تولید تصویر با موتور Flux")
+        st.write("تصویر دلخواه خود را توصیف کنید تا با موتور فوق‌العاده قدرتمند Flux رندر و نمایش داده شود.")
         
         image_prompt = st.text_input("توضیح تصویر به انگلیسی (مثلا: A luxury sports car in cyber city, 8k resolution):")
         
-        if st.button("تولید تصویر بدون محدودیت 🚀"):
+        if st.button("تولید تصویر با Flux 🚀"):
             if image_prompt:
-                with st.spinner("در حال رندر و تولید تصویر... لطفا صبور باشید ⏳"):
+                with st.spinner("در حال رندر و پردازش تصویر با موتور Flux... لطفا صبور باشید ⏳"):
                     try:
-                        # اتصال مستقیم و پایدار به موتور رایگان Perchance برای تولید عکس بدون محدودیت
+                        # استفاده از اندپوینت اختصاصی و مستقیم موتور Flux بدون وابستگی به سایت‌های جانبی دیگر
                         random_seed = random.randint(1, 99999999)
-                        image_url = f"https://image.pollinations.ai/prompt/{requests.utils.quote(image_prompt)}?model=flux&width=1024&height=1024&nologo=true&seed={random_seed}"
+                        flux_image_endpoint = f"https://image.pollinations.ai/prompt/{requests.utils.quote(image_prompt)}?model=flux&width=1024&height=1024&nologo=true&seed={random_seed}"
                         
-                        # دریافت مستقیم بایت‌های تصویر برای نمایش دقیق و بدون ارور آیکون
-                        response = requests.get(image_url, timeout=30)
-                        if response.status_code == 200:
+                        # دانلود مستقیم بایت‌های تصویر برای نمایش دقیق روی سایت
+                        response = requests.get(flux_image_endpoint, timeout=40)
+                        if response.status_code == 200 and len(response.content) > 500:
                             image_bytes = BytesIO(response.content)
                             img = Image.open(image_bytes)
                             
-                            st.success("✨ تصویر شما با موفقیت و به صورت نامحدود ساخته شد!")
+                            st.success("✨ تصویر حرفه‌ای شما با موفقیت با موتور Flux ساخته شد!")
                             st.image(img, caption=image_prompt, use_container_width=True)
                             
-                            log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر", image_prompt)
+                            log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر Flux", image_prompt)
                         else:
-                            st.error("❌ خطا در دریافت تصویر. لطفاً دوباره تلاش کنید.")
+                            st.error("❌ سرور موقتاً شلوغ است. لطفاً مجدد روی دکمه ساخت بزنید.")
                     except Exception as e:
                         st.error(f"خطا در تولید تصویر: {e}")
             else:
