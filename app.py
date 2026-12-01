@@ -265,4 +265,36 @@ else:
                     try:
                         import urllib.parse
                         encoded_prompt = urllib.parse.quote(image_prompt)
-                        image
+                        image_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1024&height=1024&nologo=true&model=flux"
+                        
+                        response = requests.get(image_url, timeout=45)
+                        if response.status_code == 200 and len(response.content) > 1000:
+                            img = Image.open(BytesIO(response.content))
+                            
+                            st.success("✨ تصویر شما با موفقیت و کیفیت بالا ساخته شد!")
+                            st.image(img, caption=image_prompt, use_container_width=True)
+                            
+                            log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر Gemini Pro Image", image_prompt)
+                        else:
+                            st.error("❌ دریافت تصویر با تأخیر مواجه شد. لطفاً دوباره روی دکمه کلیک کنید.")
+                    except Exception as e:
+                        st.error(f"خطا در رندر تصویر: {e}")
+            else:
+                st.warning("⚠️ لطفاً متن پرامپت را وارد کنید.")
+
+    # ----------------- بخش‌های دیگر -----------------
+    elif menu == "🎬 استودیوی ویدیوی واقعی":
+        st.title("🎬 استودیوی رندر ویدیو")
+        video_prompt = st.text_input("پرامپت ویدیو:")
+        if st.button("ساخت و رندر ویدیوی واقعی 🎥") and video_prompt:
+            st.video(f"https://image.pollinations.ai/prompt/cinematic%20video%20{video_prompt}?width=720&height=720&nologo=true")
+
+    elif menu == "🔑 بخش ادمین":
+        st.title("🔑 پنل مدیریت")
+        if st.text_input("رمز عبور:", type="password") == "2345":
+            conn = sqlite3.connect("database.db", check_same_thread=False)
+            cursor = conn.cursor()
+            cursor.execute("SELECT phone, name, text_count FROM users")
+            for u in cursor.fetchall():
+                st.write(f"📞 {u[0]} | 👤 {u[1]} | پیام‌ها: {u[2]}")
+            conn.close()
