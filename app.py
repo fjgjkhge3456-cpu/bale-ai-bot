@@ -8,23 +8,31 @@ from PIL import Image
 # تنظیمات اصلی صفحه
 st.set_page_config(page_title="آرین چت | هوش مصنوعی پیشرفته", page_icon="🤖", layout="centered")
 
-# مدیریت چند کلید API برای افزایش چندبرابری سهمیه چت
+# مدیریت چند کلید API برای افزایش چندبرابری سهمیه
 ENV_KEYS = os.environ.get("GEMINI_API_KEY", "")
 API_KEYS_LIST = [k.strip() for k in ENV_KEYS.split(",") if k.strip()]
 
 if not API_KEYS_LIST:
     API_KEYS_LIST = [""]
 
-def configure_gemini():
+def get_gemini_model():
+    """تابع هوشمند برای چرخش خودکار کلیدها در صورت اتمام سهمیه (خطای 429)"""
     if "api_index" not in st.session_state:
         st.session_state.api_index = 0
-    
-    current_key = API_KEYS_LIST[st.session_state.api_index % len(API_KEYS_LIST)]
-    if current_key:
-        genai.configure(api_key=current_key)
-    return current_key
-
-configure_gemini()
+        
+    for _ in range(len(API_KEYS_LIST)):
+        current_key = API_KEYS_LIST[st.session_state.api_index % len(API_KEYS_LIST)]
+        try:
+            if current_key:
+                genai.configure(api_key=current_key)
+            # تست اتصال یا ساخت مدل
+            model = genai.GenerativeModel('gemini-3-flash-preview')
+            return model
+        except Exception:
+            # اگر کلید فعلی ارور داد، برو سراغ کلید بعدی
+            st.session_state.api_index += 1
+            
+    return genai.GenerativeModel('gemini-3-flash-preview')
 
 # راه‌اندازی دیتابیس با قابلیت ذخیره‌سازی دائمی تاریخچه چت‌ها
 def init_db():
@@ -144,7 +152,7 @@ if not st.session_state.authenticated:
 else:
     st.sidebar.success(f"👤 کاربر: {st.session_state.user_name}")
     st.sidebar.info(f"📞 شماره: {st.session_state.user_phone}")
-    st.sidebar.caption(f"🔑 تعداد کلیدهای فعال سهمیه چت: {len(API_KEYS_LIST)}")
+    st.sidebar.caption(f"🔑 تعداد کلیدهای فعال سهمیه: {len(API_KEYS_LIST)}")
     
     if st.sidebar.button("خروج از حساب 🚪"):
         st.session_state.authenticated = False
@@ -153,7 +161,7 @@ else:
 
     menu = st.sidebar.selectbox(
         "منوی اصلی سایت 👇",
-        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی تخصصی تولید تصویر جمنای", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
+        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی تخصصی ایده‌پردازی و طراحی", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
     )
 
     conn = sqlite3.connect("database.db", check_same_thread=False)
@@ -163,10 +171,10 @@ else:
     t_cnt, i_cnt, v_cnt = u_data if u_data else (0, 0, 0)
     conn.close()
 
-    # ----------------- چت هوشمند جمنای با قابلیت چرخش خودکار کلیدها -----------------
+    # ----------------- چت هوشمند جمنای با چرخش خودکار کلیدها -----------------
     if menu == "💬 چت هوشمند با حافظه و تصویر":
         st.title("💬 چت هوشمند و تحلیل تصویر (Google Gemini)")
-        st.write(f"سلام {st.session_state.user_name} جان! سابقه مکالمات شما ذخیره می‌شود و سیستم به صورت خودکار از سهمیه چندگانه استفاده می‌کند.")
+        st.write(f"سلام {st.session_state.user_name} جان! سابقه مکالمات شما ذخیره می‌شود و سیستم از تمام کلیدهای سهمیه به نوبت استفاده می‌کند.")
         
         for message in st.session_state.messages:
             with st.chat_message(message["role"]):
@@ -203,10 +211,10 @@ else:
 
             with st.chat_message("assistant"):
                 success_response = False
+                # تلاش با چرخش خودکار بین کلیدهای مختلف در صورت برخورد با محدودیت سهمیه
                 for attempt in range(len(API_KEYS_LIST)):
                     try:
-                        active_key = configure_gemini()
-                        model = genai.GenerativeModel('gemini-3-flash-preview')
+                        model = get_gemini_model()
                         
                         gemini_history = []
                         for m in st.session_state.messages[:-1]:
@@ -219,7 +227,7 @@ else:
                         if uploaded_image:
                             img = Image.open(uploaded_image)
                             response = chat_session.send_message([prompt_text, img])
-                            full_response = response.text if response and response.text else "⚠️ پاسخ معتبری دریافت رسد."
+                            full_response = response.text if response and response.text else "⚠️ پاسخ معتبری دریافت نشد."
                             st.markdown(full_response)
                         else:
                             response_stream = chat_session.send_message(prompt_text, stream=True)
@@ -237,35 +245,38 @@ else:
                         break
                     
                     except Exception as e:
+                        # اگر سهمیه این کلید تمام شد، شاخص را جلو ببر تا با کلید بعدی تست کند
                         st.session_state.api_index += 1
                         if attempt == len(API_KEYS_LIST) - 1:
-                            st.error(f"❌ خطا در ارتباط با هوش مصنوعی (تمامی سهمیه‌ها): {str(e)}")
+                            st.error(f"❌ خطا در ارتباط با هوش مصنوعی (تمامی سهمیه‌ها مصرف شده‌اند): {str(e)}")
 
-    # ----------------- بخش استودیوی تولید تصویر مستقیم با جمنای -----------------
-    elif menu == "🎨 استودیوی تخصصی تولید تصویر جمنای":
-        st.title("🎨 استودیوی تولید تصویر هوشمند (Google AI)")
-        st.write("تصویر دلخواه خود را توصیف کنید تا مدل هوش مصنوعی قدرتمند جمنای توضیحات، جزئیات طراحی و ساختار آن را برای شما آماده کند.")
+    # ----------------- بخش استودیوی ایده‌پردازی و طراحی -----------------
+    elif menu == "🎨 استودیوی تخصصی ایده‌پردازی و طراحی":
+        st.title("🎨 استودیوی طراحی و ایده‌پردازی تصویری")
+        st.write("ایده یا توصیف تصویر خود را بنویسید تا هوش مصنوعی با کمک کلیدهای چرخشی، ساختار و جزئیات گرافیکی آن را طراحی کند.")
         
         image_prompt = st.text_input("توضیح تصویر (مثلا: A luxury sports car in cyber city, 8k resolution):")
         
-        if st.button("طراحی و ایده‌پردازی تصویر 🚀"):
+        if st.button("طراحی و ایده‌پردازی 🚀"):
             if image_prompt:
-                with st.spinner("در حال پردازش و طراحی تصویر توسط هوش مصنوعی... لطفا صبور باشید ⏳"):
-                    try:
-                        configure_gemini()
-                        img_model = genai.GenerativeModel('gemini-3-flash-preview')
-                        
-                        # درخواست ساخت پرامپت حرفه‌ای و توصیف دقیق تصویر از جمنای
-                        response = img_model.generate_content(
-                            f"Create a professional, highly detailed visual description and artistic layout for this image prompt: {image_prompt}"
-                        )
-                        
-                        st.success("✨ توصیف و طراحی حرفه‌ای تصویر آماده شد:")
-                        st.markdown(response.text)
-                        
-                        log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر جمنای", image_prompt)
-                    except Exception as e:
-                        st.error(f"❌ خطا در ارتباط با هوش مصنوعی: {e}")
+                with st.spinner("در حال پردازش درخواست با سیستم چندکلیدی... لطفا صبور باشید ⏳"):
+                    success_designed = False
+                    for attempt in range(len(API_KEYS_LIST)):
+                        try:
+                            model = get_gemini_model()
+                            response = model.generate_content(
+                                f"Create a professional, highly detailed visual description and structured prompt layout for: {image_prompt}"
+                            )
+                            st.success("✨ ایده‌پردازی و جزئیات حرفه‌ای تصویر آماده شد:")
+                            st.markdown(response.text)
+                            
+                            log_activity(st.session_state.user_phone, st.session_state.user_name, "طراحی تصویر", image_prompt)
+                            success_designed = True
+                            break
+                        except Exception as e:
+                            st.session_state.api_index += 1
+                            if attempt == len(API_KEYS_LIST) - 1:
+                                st.error(f"❌ خطا در سهمیه کلیدها: {str(e)}")
             else:
                 st.warning("⚠️ لطفاً متن پرامپت را وارد کنید.")
 
