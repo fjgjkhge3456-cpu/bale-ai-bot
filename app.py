@@ -165,7 +165,7 @@ else:
 
     menu = st.sidebar.selectbox(
         "منوی اصلی سایت 👇",
-        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی تصویرساز Gemini Pro Image", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
+        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی Gemini Pro", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
     )
 
     conn = sqlite3.connect("database.db", check_same_thread=False)
@@ -252,31 +252,50 @@ else:
                         if attempt == len(API_KEYS_LIST) - 1:
                             st.error(f"❌ خطا در ارتباط با هوش مصنوعی (تمامی سهمیه‌ها مصرف شده‌اند): {str(e)}")
 
-    # ----------------- استودیوی تصویرساز Gemini Pro Image -----------------
-    elif menu == "🎨 استودیوی تصویرساز Gemini Pro Image":
+    # ----------------- استودیوی Gemini Pro -----------------
+    elif menu == "🎨 استودیوی Gemini Pro":
         st.title("🎨 استودیوی تولید تصویر Gemini Pro")
-        st.write("پرامپت خود را وارد کنید تا تصویر باکیفیت بالا بر اساس درخواست شما رندر شود.")
+        st.write("توضیح یا پرامپت خود را بنویسید؛ هوش مصنوعی آن را بهینه کرده و تصویر باکیفیت بالا را رندر می‌کند.")
         
-        image_prompt = st.text_input("توضیح و پرامپت تصویر مورد نظر:")
+        image_prompt = st.text_input("توضیح و پرامپت تصویر مورد نظر (فارسی یا انگلیسی):")
         
         if st.button("تولید تصویر 🚀"):
             if image_prompt:
-                with st.spinner("در حال ارتباط با موتور تصویرساز و تولید تصویر... لطفا صبور باشید ⏳"):
+                with st.spinner("در حال پردازش پرامپت با جمنای و رندر تصویر... لطفا صبور باشید ⏳"):
                     try:
+                        # ۱. بهینه‌سازی و ترجمه دقیق پرامپت کاربر به انگلیسی توسط جمنای با سیستم چرخش کلید
+                        english_prompt = image_prompt
+                        for attempt in range(len(API_KEYS_LIST)):
+                            try:
+                                model = get_gemini_model()
+                                res = model.generate_content(
+                                    f"Translate and convert this prompt into a vivid, highly detailed professional English prompt for image generation: {image_prompt}"
+                                )
+                                if res and res.text:
+                                    english_prompt = res.text.strip().replace("\n", " ")
+                                break
+                            except Exception:
+                                st.session_state.api_index += 1
+
+                        # ۲. رندر تصویر با پرامپت استاندارد و تایم‌اوت بالا
                         import urllib.parse
-                        encoded_prompt = urllib.parse.quote(image_prompt)
-                        image_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1024&height=1024&nologo=true&model=flux"
+                        encoded_prompt = urllib.parse.quote(english_prompt)
+                        random_seed = random.randint(1000, 99999999)
+                        image_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1024&height=1024&nologo=true&seed={random_seed}&model=flux"
                         
-                        response = requests.get(image_url, timeout=45)
+                        response = requests.get(image_url, timeout=60)
                         if response.status_code == 200 and len(response.content) > 1000:
                             img = Image.open(BytesIO(response.content))
                             
-                            st.success("✨ تصویر شما با موفقیت و کیفیت بالا ساخته شد!")
+                            st.success("✨ تصویر شما با موفقیت و بالاترین کیفیت ساخته شد!")
                             st.image(img, caption=image_prompt, use_container_width=True)
                             
-                            log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر Gemini Pro Image", image_prompt)
+                            with st.expander("مشاهده پرامپت ترجمه‌شده و تخصصی"):
+                                st.write(english_prompt)
+                                
+                            log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر Gemini Pro", image_prompt)
                         else:
-                            st.error("❌ دریافت تصویر با تأخیر مواجه شد. لطفاً دوباره روی دکمه کلیک کنید.")
+                            st.error("❌ سرور موقتاً شلوغ است. لطفاً یک بار دیگر روی دکمه ساخت بزنید.")
                     except Exception as e:
                         st.error(f"خطا در رندر تصویر: {e}")
             else:
