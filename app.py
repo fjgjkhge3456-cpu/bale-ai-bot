@@ -250,20 +250,20 @@ else:
                         if attempt == len(API_KEYS_LIST) - 1:
                             st.error(f"❌ خطا در ارتباط با هوش مصنوعی (تمامی سهمیه‌ها مصرف شده‌اند): {str(e)}")
 
-    # ----------------- استودیوی تصویرساز Gemini 2.5 Flash Image -----------------
+    # ----------------- استودیوی تصویرساز Gemini 2.5 Flash Image با چرخش خودکار ۵ کلید -----------------
     elif menu == "🎨 استودیوی Gemini 2.5 Flash Image":
-        st.title("🎨 استودیوی تولید تصویر (متصل به مدل gemini-2.5-flash-image)")
-        st.write("پرامپت خود را وارد کنید تا تصویر باکیفیت بالا توسط مدل تصویرساز گوگل رندر شود.")
+        st.title("🎨 استودیوی تولید تصویر (متصل به مدل gemini-2.5-flash-image با چرخش کلیدها)")
+        st.write("پرامپت خود را وارد کنید تا سیستم به صورت خودکار بین ۵ کلید سهمیه بچرخد و تصویر را رندر کند.")
         
         image_prompt = st.text_input("توضیح و پرامپت تصویر مورد نظر (فارسی یا انگلیسی):")
         
         if st.button("تولید تصویر با جمنای 🚀"):
             if image_prompt:
-                with st.spinner("در حال ارتباط با مدل gemini-2.5-flash-image و تولید تصویر... لطفا صبور باشید ⏳"):
+                with st.spinner("در حال استفاده از سیستم چرخش کلیدها و تولید تصویر با جمنای... لطفا صبور باشید ⏳"):
                     success_img = False
                     for attempt in range(len(API_KEYS_LIST)):
                         try:
-                            # اتصال بخش تصویر به مدل gemini-2.5-flash-image با چرخش کلیدها
+                            # استفاده از سیستم چرخش کلید برای مدل تصویرساز
                             model = get_gemini_model('gemini-2.5-flash-image')
                             response = model.generate_content(image_prompt)
                             
@@ -285,9 +285,9 @@ else:
                                         break
 
                             if generated_image:
-                                st.success("✨ تصویر با موفقیت توسط Gemini 2.5 Flash Image ساخته شد!")
+                                st.success("✨ تصویر با موفقیت و چرخش صحیح کلیدها ساخته شد!")
                                 st.image(generated_image, caption=image_prompt, use_container_width=True)
-                                log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر Gemini 2.5 Flash", image_prompt)
+                                log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر Gemini 2.5 Flash چرخش کلید", image_prompt)
                                 success_img = True
                                 break
                             else:
@@ -297,9 +297,10 @@ else:
                                     success_img = True
                                     break
                         except Exception as e:
+                            # اگر کلید فعلی ارور داد، برو سراغ کلید بعدی
                             st.session_state.api_index += 1
                             if attempt == len(API_KEYS_LIST) - 1:
-                                st.error(f"❌ خطا در ارتباط با مدل تصویرساز جمنای: {str(e)}")
+                                st.error(f"❌ خطا در تمامی کلیدها: {str(e)}")
                     
                     if not success_img:
                         st.error("❌ تصویر تولید نشد. لطفاً مجدد روی دکمه کلیک کنید.")
