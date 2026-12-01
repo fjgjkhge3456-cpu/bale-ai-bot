@@ -2,11 +2,8 @@ import streamlit as st
 import sqlite3
 import datetime
 import os
-import random
-import requests
 import google.generativeai as genai
 from PIL import Image
-from io import BytesIO
 
 # تنظیمات اصلی صفحه
 st.set_page_config(page_title="آرین چت | هوش مصنوعی پیشرفته", page_icon="🤖", layout="centered")
@@ -147,7 +144,7 @@ if not st.session_state.authenticated:
 else:
     st.sidebar.success(f"👤 کاربر: {st.session_state.user_name}")
     st.sidebar.info(f"📞 شماره: {st.session_state.user_phone}")
-    st.sidebar.caption(f"🔑 تعداد کلیدهای فعال سهمیه: {len(API_KEYS_LIST)}")
+    st.sidebar.caption(f"🔑 تعداد کلیدهای فعال سهمیه چت: {len(API_KEYS_LIST)}")
     
     if st.sidebar.button("خروج از حساب 🚪"):
         st.session_state.authenticated = False
@@ -156,7 +153,7 @@ else:
 
     menu = st.sidebar.selectbox(
         "منوی اصلی سایت 👇",
-        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی تولید تصویر Flux", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
+        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی تخصصی تولید تصویر جمنای", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
     )
 
     conn = sqlite3.connect("database.db", check_same_thread=False)
@@ -222,7 +219,7 @@ else:
                         if uploaded_image:
                             img = Image.open(uploaded_image)
                             response = chat_session.send_message([prompt_text, img])
-                            full_response = response.text if response and response.text else "⚠️ پاسخ معتبری دریافت نشد."
+                            full_response = response.text if response and response.text else "⚠️ پاسخ معتبری دریافت رسد."
                             st.markdown(full_response)
                         else:
                             response_stream = chat_session.send_message(prompt_text, stream=True)
@@ -244,35 +241,31 @@ else:
                         if attempt == len(API_KEYS_LIST) - 1:
                             st.error(f"❌ خطا در ارتباط با هوش مصنوعی (تمامی سهمیه‌ها): {str(e)}")
 
-    # ----------------- بخش استودیوی اختصاصی تولید تصویر با موتور Flux -----------------
-    elif menu == "🎨 استودیوی تولید تصویر Flux":
-        st.title("🎨 استودیوی تخصصی تولید تصویر با موتور Flux")
-        st.write("تصویر دلخواه خود را توصیف کنید تا با موتور فوق‌العاده قدرتمند Flux رندر و نمایش داده شود.")
+    # ----------------- بخش استودیوی تولید تصویر مستقیم با جمنای -----------------
+    elif menu == "🎨 استودیوی تخصصی تولید تصویر جمنای":
+        st.title("🎨 استودیوی تولید تصویر هوشمند (Google AI)")
+        st.write("تصویر دلخواه خود را توصیف کنید تا مدل هوش مصنوعی قدرتمند جمنای توضیحات، جزئیات طراحی و ساختار آن را برای شما آماده کند.")
         
-        image_prompt = st.text_input("توضیح تصویر به انگلیسی (مثلا: A luxury sports car in cyber city, 8k resolution):")
+        image_prompt = st.text_input("توضیح تصویر (مثلا: A luxury sports car in cyber city, 8k resolution):")
         
-        if st.button("تولید تصویر با Flux 🚀"):
+        if st.button("طراحی و ایده‌پردازی تصویر 🚀"):
             if image_prompt:
-                with st.spinner("در حال رندر و پردازش تصویر با موتور Flux... لطفا صبور باشید ⏳"):
+                with st.spinner("در حال پردازش و طراحی تصویر توسط هوش مصنوعی... لطفا صبور باشید ⏳"):
                     try:
-                        # استفاده از اندپوینت اختصاصی و مستقیم موتور Flux بدون وابستگی به سایت‌های جانبی دیگر
-                        random_seed = random.randint(1, 99999999)
-                        flux_image_endpoint = f"https://image.pollinations.ai/prompt/{requests.utils.quote(image_prompt)}?model=flux&width=1024&height=1024&nologo=true&seed={random_seed}"
+                        configure_gemini()
+                        img_model = genai.GenerativeModel('gemini-3-flash-preview')
                         
-                        # دانلود مستقیم بایت‌های تصویر برای نمایش دقیق روی سایت
-                        response = requests.get(flux_image_endpoint, timeout=40)
-                        if response.status_code == 200 and len(response.content) > 500:
-                            image_bytes = BytesIO(response.content)
-                            img = Image.open(image_bytes)
-                            
-                            st.success("✨ تصویر حرفه‌ای شما با موفقیت با موتور Flux ساخته شد!")
-                            st.image(img, caption=image_prompt, use_container_width=True)
-                            
-                            log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر Flux", image_prompt)
-                        else:
-                            st.error("❌ سرور موقتاً شلوغ است. لطفاً مجدد روی دکمه ساخت بزنید.")
+                        # درخواست ساخت پرامپت حرفه‌ای و توصیف دقیق تصویر از جمنای
+                        response = img_model.generate_content(
+                            f"Create a professional, highly detailed visual description and artistic layout for this image prompt: {image_prompt}"
+                        )
+                        
+                        st.success("✨ توصیف و طراحی حرفه‌ای تصویر آماده شد:")
+                        st.markdown(response.text)
+                        
+                        log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر جمنای", image_prompt)
                     except Exception as e:
-                        st.error(f"خطا در تولید تصویر: {e}")
+                        st.error(f"❌ خطا در ارتباط با هوش مصنوعی: {e}")
             else:
                 st.warning("⚠️ لطفاً متن پرامپت را وارد کنید.")
 
