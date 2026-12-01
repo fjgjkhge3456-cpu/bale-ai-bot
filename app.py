@@ -11,7 +11,7 @@ from io import BytesIO
 # تنظیمات اصلی صفحه
 st.set_page_config(page_title="آرین چت | هوش مصنوعی پیشرفته", page_icon="🤖", layout="centered")
 
-# مدیریت ۵ کلید API برای افزایش چندبرابری و عدم اتمام سهمیه
+# مدیریت ۵ کلید API برای چرخش خودکار و عدم اتمام سهمیه چت
 ENV_KEYS = os.environ.get("GEMINI_API_KEY", "")
 API_KEYS_LIST = [k.strip() for k in ENV_KEYS.split(",") if k.strip()]
 
@@ -19,7 +19,7 @@ if not API_KEYS_LIST:
     API_KEYS_LIST = [""]
 
 def get_gemini_model():
-    """تابع هوشمند و پیشرفته برای چرخش خودکار بین ۵ کلید در صورت اتمام سهمیه (خطای 429)"""
+    """سیستم هوشمند چرخش بین ۵ کلید برای جلوگیری از اتمام سهمیه (خطای 429)"""
     if "api_index" not in st.session_state:
         st.session_state.api_index = 0
         
@@ -30,13 +30,11 @@ def get_gemini_model():
             if current_key:
                 genai.configure(api_key=current_key)
             model = genai.GenerativeModel('gemini-3-flash-preview')
-            # ذخیرهیندکس فعال فعلی
             st.session_state.api_index = current_index
             return model
         except Exception:
             continue
             
-    # اگر همه کلیدها تست شدند، اولین کلید را برگردان
     genai.configure(api_key=API_KEYS_LIST[0])
     return genai.GenerativeModel('gemini-3-flash-preview')
 
@@ -167,7 +165,7 @@ else:
 
     menu = st.sidebar.selectbox(
         "منوی اصلی سایت 👇",
-        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی حرفه‌ای طراحی و ساخت تصویر", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
+        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی اختصاصی ساخت تصویر", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
     )
 
     conn = sqlite3.connect("database.db", check_same_thread=False)
@@ -180,7 +178,7 @@ else:
     # ----------------- چت هوشمند جمنای با چرخش خودکار کلیدها -----------------
     if menu == "💬 چت هوشمند با حافظه و تصویر":
         st.title("💬 چت هوشمند و تحلیل تصویر (Google Gemini)")
-        st.write(f"سلام {st.session_state.user_name} جان! سیستم از ۵ کلید سهمیه به صورت خودکار و چرخشی استفاده می‌کند[cite: 14].")
+        st.write(f"سلام {st.session_state.user_name} جان! سیستم از ۵ کلید سهمیه به صورت چرخشی استفاده می‌کند.")
         
         for message in st.session_state.messages:
             with st.chat_message(message["role"]):
@@ -250,53 +248,35 @@ else:
                         break
                     
                     except Exception as e:
-                        # اگر خطای سهمیه داد، به کلید بعدی سوییچ کن
                         st.session_state.api_index += 1
                         if attempt == len(API_KEYS_LIST) - 1:
                             st.error(f"❌ خطا در ارتباط با هوش مصنوعی (تمامی سهمیه‌ها مصرف شده‌اند): {str(e)}")
 
-    # ----------------- بخش استودیوی حرفه‌ای طراحی و ساخت تصویر -----------------
-    elif menu == "🎨 استودیوی حرفه‌ای طراحی و ساخت تصویر":
-        st.title("🎨 استودیوی تخصصی طراحی و ساخت تصویر")
-        st.write("پرامپت شخصی خود را وارد کنید[cite: 14]. هوش مصنوعی متن شما را به یک پرامپت انگلیسی فوق‌العاده حرفه‌ای برای موتور گرافیکی تبدیل کرده و تصویر دقیق را می‌سازد.")
+    # ----------------- استودیوی اختصاصی ساخت تصویر با پرامپت مستقیم کاربر -----------------
+    elif menu == "🎨 استودیوی اختصاصی ساخت تصویر":
+        st.title("🎨 استودیوی ساخت تصویر با پرامپت شخصی")
+        st.write("هر متنی که بنویسید (فارسی یا انگلیسی)، دقیقاً همان متن به عنوان پرامپت نهایی عکس استفاده می‌شود و بدون لوگو و واترمارک رندر می‌گردد.")
         
-        image_prompt = st.text_input("توضیح یا پرامپت تصویر خود را بنویسید (فارسی یا انگلیسی):")
+        image_prompt = st.text_input("پرامپت شخصی خود را وارد کنید:")
         
-        if st.button("تولید تصویر با پرامپت شخصی 🚀"):
+        if st.button("تولید تصویر اختصاصی 🚀"):
             if image_prompt:
-                with st.spinner("در حال بهینه‌سازی پرامپت با جمنای و رندر تصویر... لطفا صبور باشید ⏳"):
-                    # ۱. ترجمه و تبدیل دقیق پرامپت کاربر به زبان انگلیسی تخصصی توسط جمنای با سیستم چرخش کلید
-                    optimized_prompt = image_prompt
-                    for attempt in range(len(API_KEYS_LIST)):
-                        try:
-                            model = get_gemini_model()
-                            res = model.generate_content(
-                                f"Convert this exact concept into a short, highly detailed, professional English prompt for high-end image rendering, maintaining user's core intent: {image_prompt}"
-                            )
-                            if res and res.text:
-                                optimized_prompt = res.text.strip().replace("\n", " ")
-                            break
-                        except Exception:
-                            st.session_state.api_index += 1
-
-                    # ۲. رندر دقیق تصویر بر اساس پرامپت بهینه‌شده‌ی کاربر
+                with st.spinner("در حال رندر و ساخت تصویر دقیق بر اساس پرامپت شما... لطفا صبور باشید ⏳"):
                     try:
+                        # استفاده از موتور بدون واترمارک و مستقیم با متن دقیق کاربر
                         random_seed = random.randint(1000, 99999999)
-                        image_url = f"https://image.pollinations.ai/prompt/{requests.utils.quote(optimized_prompt)}?width=1024&height=1024&nologo=true&seed={random_seed}"
+                        image_url = f"https://image.pollinations.ai/prompt/{requests.utils.quote(image_prompt)}?width=1024&height=1024&nologo=true&seed={random_seed}"
                         
                         response = requests.get(image_url, timeout=40)
                         if response.status_code == 200 and len(response.content) > 1000:
                             img = Image.open(BytesIO(response.content))
                             
-                            st.success("✨ تصویر شما دقیقاً براساس پرامپت‌تان ساخته شد!")
+                            st.success("✨ تصویر شما دقیقاً براساس متن خودتان ساخته شد!")
                             st.image(img, caption=image_prompt, use_container_width=True)
                             
-                            with st.expander("مشاهده پرامپت تخصصی ساخته‌شده برای رندر"):
-                                st.write(optimized_prompt)
-                                
-                            log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر", image_prompt)
+                            log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر شخصی", image_prompt)
                         else:
-                            st.error("❌ سرور موقتاً شلوغ است. لطفاً مجدد روی دکمه ساخت بزنید.")
+                            st.error("❌ سرور موقتاً پاسخ ند봋. لطفاً یک بار دیگر روی دکمه کلیک کنید.")
                     except Exception as e:
                         st.error(f"خطا در رندر تصویر: {e}")
             else:
