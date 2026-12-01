@@ -11,7 +11,7 @@ from io import BytesIO
 # تنظیمات اصلی صفحه
 st.set_page_config(page_title="آرین چت | هوش مصنوعی پیشرفته", page_icon="🤖", layout="centered")
 
-# مدیریت چند کلید API برای افزایش چندبرابری سهمیه
+# مدیریت چند کلید API برای افزایش چندبرابری سهمیه چت
 ENV_KEYS = os.environ.get("GEMINI_API_KEY", "")
 API_KEYS_LIST = [k.strip() for k in ENV_KEYS.split(",") if k.strip()]
 
@@ -162,7 +162,7 @@ else:
 
     menu = st.sidebar.selectbox(
         "منوی اصلی سایت 👇",
-        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی طراحی و تولید تصویر", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
+        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی حرفه‌ای طراحی و ساخت تصویر", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
     )
 
     conn = sqlite3.connect("database.db", check_same_thread=False)
@@ -249,50 +249,51 @@ else:
                         if attempt == len(API_KEYS_LIST) - 1:
                             st.error(f"❌ خطا در ارتباط با هوش مصنوعی (تمامی سهمیه‌ها مصرف شده‌اند): {str(e)}")
 
-    # ----------------- بخش استودیوی طراحی و تولید تصویر -----------------
-    elif menu == "🎨 استودیوی طراحی و تولید تصویر":
-        st.title("🎨 استودیوی طراحی و تولید تصویر")
-        st.write("ایده خود را بنویسید تا هم جزئیات و پرامپت حرفه‌ای آن با جمنای طراحی شود و هم تصویر نهایی مستقیماً رندر و نمایش داده شود.")
+    # ----------------- بخش استودیوی حرفه‌ای طراحی و ساخت تصویر -----------------
+    elif menu == "🎨 استودیوی حرفه‌ای طراحی و ساخت تصویر":
+        st.title("🎨 استودیوی تخصصی طراحی پرامپت و تصویر")
+        st.write("ایده خود را وارد کنید. هوش مصنوعی ابتدا یک پرامپت کاملاً استاندارد و دقیق به انگلیسی برای موتورهای گرافیکی آماده می‌کند و تصویر شما را با جزئیات کامل می‌سازد.")
         
         image_prompt = st.text_input("توضیح تصویر (مثلا: A luxury sports car in cyber city, 8k resolution):")
         
-        if st.button("طراحی و رندر تصویر نهایی 🚀"):
+        if st.button("تولید و رندر نهایی تصویر 🚀"):
             if image_prompt:
-                with st.spinner("در حال پردازش و تولید تصویر با سیستم چندکلیدی... لطفا صبور باشید ⏳"):
-                    # ۱. ابتدا دریافت پرامپت و جزئیات حرفه‌ای از جمنای
-                    ai_description = ""
+                with st.spinner("در حال بهینه‌سازی پرامپت و رندر تصویر... لطفا صبور باشید ⏳"):
+                    # ۱. تولید پرامپت بهینه‌شده با جمنای
+                    optimized_prompt = image_prompt
                     for attempt in range(len(API_KEYS_LIST)):
                         try:
                             model = get_gemini_model()
                             res = model.generate_content(
-                                f"Create a short, vivid, highly detailed English prompt for image generation based on: {image_prompt}"
+                                f"Convert this image idea into a short, highly detailed, professional English prompt for high-end rendering: {image_prompt}"
                             )
-                            ai_description = res.text
+                            if res and res.text:
+                                optimized_prompt = res.text.strip().replace("\n", " ")
                             break
                         except Exception:
                             st.session_state.api_index += 1
-                    
-                    # ۲. تولید و نمایش تصویر نهایی با موتور گرافیکی پایدار
+
+                    # ۲. تولید تصویر با استفاده از لینک مستقیم پایدار با سید تصادفی
                     try:
-                        random_seed = random.randint(1, 99999999)
-                        image_url = f"https://image.pollinations.ai/prompt/{requests.utils.quote(image_prompt)}?width=1024&height=1024&nologo=true&seed={random_seed}"
+                        random_seed = random.randint(10000, 99999999)
+                        # استفاده از اندپوینت پایدار با پرامپت کاملا دقیق
+                        image_url = f"https://image.pollinations.ai/prompt/{requests.utils.quote(optimized_prompt)}?width=1024&height=1024&nologo=true&seed={random_seed}"
                         
-                        response = requests.get(image_url, timeout=35)
-                        if response.status_code == 200 and len(response.content) > 500:
+                        response = requests.get(image_url, timeout=45)
+                        if response.status_code == 200 and len(response.content) > 1000:
                             img = Image.open(BytesIO(response.content))
                             
-                            st.success("✨ تصویر شما با موفقیت طراحی و ساخته شد!")
+                            st.success("✨ تصویر شما با موفقیت و بالاترین کیفیت ساخته شد!")
                             st.image(img, caption=image_prompt, use_container_width=True)
                             
-                            if ai_description:
-                                with st.expiarable("مشاهده پرامپت تخصصی هوش مصنوعی"):
-                                    st.markdown(ai_description)
-                                    
+                            with st.expander("مشاهده پرامپت تخصصی ساخته شده توسط هوش مصنوعی"):
+                                st.write(optimized_prompt)
+                                
                             log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر", image_prompt)
                         else:
-                            st.error("❌ سرور موقتاً شلوغ است. لطفاً مجدد روی دکمه ساخت بزنید.")
+                            st.error("❌ دریافت تصویر به دلیل ترافیک موقت به تأخیر افتاد. لطفاً یک بار دیگر روی دکمه کلیک کنید.")
                     except Exception as e:
-                        st.error(f"خطا در رندر تصویر: {e}")
+                        st.error(f"خطا در ارتباط با سرور رندر تصویر: {e}")
             else:
                 st.warning("⚠️ لطفاً متن پرامپت را وارد کنید.")
 
