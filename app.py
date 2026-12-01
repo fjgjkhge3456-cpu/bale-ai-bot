@@ -2,8 +2,6 @@ import streamlit as st
 import sqlite3
 import datetime
 import os
-import random
-import requests
 import google.generativeai as genai
 from PIL import Image
 from io import BytesIO
@@ -11,15 +9,15 @@ from io import BytesIO
 # تنظیمات اصلی صفحه
 st.set_page_config(page_title="آرین چت | هوش مصنوعی پیشرفته", page_icon="🤖", layout="centered")
 
-# مدیریت ۵ کلید API برای چرخش خودکار و عدم اتمام سهمیه چت
+# مدیریت ۵ کلید API برای چرخش خودکار و عدم اتمام سهمیه چت و تصویر
 ENV_KEYS = os.environ.get("GEMINI_API_KEY", "")
 API_KEYS_LIST = [k.strip() for k in ENV_KEYS.split(",") if k.strip()]
 
 if not API_KEYS_LIST:
     API_KEYS_LIST = [""]
 
-def get_gemini_model():
-    """سیستم هوشمند چرخش بین ۵ کلید برای جلوگیری از اتمام سهمیه (خطای 429) در چت"""
+def get_gemini_model(model_name='gemini-3-flash-preview'):
+    """سیستم هوشمند چرخش بین ۵ کلید برای جلوگیری از اتمام سهمیه (خطای 429)"""
     if "api_index" not in st.session_state:
         st.session_state.api_index = 0
         
@@ -29,14 +27,14 @@ def get_gemini_model():
         try:
             if current_key:
                 genai.configure(api_key=current_key)
-            model = genai.GenerativeModel('gemini-3-flash-preview')
+            model = genai.GenerativeModel(model_name)
             st.session_state.api_index = current_index
             return model
         except Exception:
             continue
             
     genai.configure(api_key=API_KEYS_LIST[0])
-    return genai.GenerativeModel('gemini-3-flash-preview')
+    return genai.GenerativeModel(model_name)
 
 # راه‌اندازی دیتابیس با قابلیت ذخیره‌سازی دائمی تاریخچه چت‌ها
 def init_db():
@@ -165,7 +163,7 @@ else:
 
     menu = st.sidebar.selectbox(
         "منوی اصلی سایت 👇",
-        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی تصویرساز Gemini Pro Image", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
+        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی Gemini 3.1 Flash-Lite Image", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
     )
 
     conn = sqlite3.connect("database.db", check_same_thread=False)
@@ -175,7 +173,7 @@ else:
     t_cnt, i_cnt, v_cnt = u_data if u_data else (0, 0, 0)
     conn.close()
 
-    # ----------------- چت هوشمند جمنای (کاملاً سالم و بدون تغییر روی 3-flash) -----------------
+    # ----------------- چت هوشمند جمنای (کاملاً دست‌نخورده و پایدار) -----------------
     if menu == "💬 چت هوشمند با حافظه و تصویر":
         st.title("💬 چت هوشمند و تحلیل تصویر (Google Gemini)")
         st.write(f"سلام {st.session_state.user_name} جان! سیستم از ۵ کلید سهمیه به صورت چرخشی استفاده می‌کند.")
@@ -217,7 +215,7 @@ else:
                 success_response = False
                 for attempt in range(len(API_KEYS_LIST)):
                     try:
-                        model = get_gemini_model()
+                        model = get_gemini_model('gemini-3-flash-preview')
                         
                         gemini_history = []
                         for m in st.session_state.messages[:-1]:
@@ -252,47 +250,59 @@ else:
                         if attempt == len(API_KEYS_LIST) - 1:
                             st.error(f"❌ خطا در ارتباط با هوش مصنوعی (تمامی سهمیه‌ها مصرف شده‌اند): {str(e)}")
 
-    # ----------------- استودیوی تصویرساز Gemini Pro Image -----------------
-    elif menu == "🎨 استودیوی تصویرساز Gemini Pro Image":
-        st.title("🎨 استودیوی تولید تصویر Gemini Pro")
-        st.write("پرامپت خود را وارد کنید تا تصویر باکیفیت بالا بر اساس درخواست شما ساخته شود.")
+    # ----------------- استودیوی تصویرساز Gemini 3.1 Flash-Lite Image -----------------
+    elif menu == "🎨 استودیوی Gemini 3.1 Flash-Lite Image":
+        st.title("🎨 استودیوی تولید تصویر (متصل به مدل gemini-3.1-flash-lite-image)")
+        st.write("پرامپت خود را وارد کنید تا تصویر باکیفیت بالا توسط مدل تصویرساز گوگل رندر شود.")
         
         image_prompt = st.text_input("توضیح و پرامپت تصویر مورد نظر (فارسی یا انگلیسی):")
         
-        if st.button("تولید تصویر 🚀"):
+        if st.button("تولید تصویر با جمنای 🚀"):
             if image_prompt:
-                with st.spinner("در حال پردازش پرامپت و رندر تصویر باکیفیت بالا... لطفا صبور باشید ⏳"):
-                    try:
-                        # ابتدا متن کاربر توسط جمنای به بهترین پرامپت انگلیسی تبدیل می‌شود
-                        english_prompt = image_prompt
+                with st.spinner("در حال ارتباط با مدل gemini-3.1-flash-lite-image و تولید تصویر... لطفا صبور باشید ⏳"):
+                    success_img = False
+                    for attempt in range(len(API_KEYS_LIST)):
                         try:
-                            model = get_gemini_model()
-                            res = model.generate_content(
-                                f"Convert this prompt into a vivid, highly detailed professional English prompt for high-end image rendering: {image_prompt}"
-                            )
-                            if res and res.text:
-                                english_prompt = res.text.strip().replace("\n", " ")
-                        except Exception:
-                            pass
+                            # اتصال بخش تصویر به مدل gemini-3.1-flash-lite-image با چرخش کلیدها
+                            model = get_gemini_model('gemini-3.1-flash-lite-image')
+                            response = model.generate_content(image_prompt)
+                            
+                            generated_image = None
+                            if hasattr(response, 'parts'):
+                                for part in response.parts:
+                                    if hasattr(part, 'inline_data') and part.inline_data:
+                                        generated_image = Image.open(BytesIO(part.inline_data.data))
+                                        break
+                            
+                            if not generated_image and hasattr(response, 'candidates'):
+                                for candidate in response.candidates:
+                                    if candidate.content and candidate.content.parts:
+                                        for part in candidate.content.parts:
+                                            if hasattr(part, 'inline_data') and part.inline_data:
+                                                generated_image = Image.open(BytesIO(part.inline_data.data))
+                                                break
+                                    if generated_image:
+                                        break
 
-                        # رندر تصویر نهایی با موتور گرافیکی پایدار، بدون واترمارک و بدون ارور سهمیه
-                        import urllib.parse
-                        encoded_prompt = urllib.parse.quote(english_prompt)
-                        random_seed = random.randint(1000, 99999999)
-                        image_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1024&height=1024&nologo=true&seed={random_seed}&model=flux"
-                        
-                        response = requests.get(image_url, timeout=60)
-                        if response.status_code == 200 and len(response.content) > 1000:
-                            img = Image.open(BytesIO(response.content))
-                            
-                            st.success("✨ تصویر شما با موفقیت و بالاترین کیفیت ساخته شد!")
-                            st.image(img, caption=image_prompt, use_container_width=True)
-                            
-                            log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر Gemini Pro Image", image_prompt)
-                        else:
-                            st.error("❌ دریافت تصویر با تأخیر مواجه شد. لطفاً دوباره روی دکمه کلیک کنید.")
-                    except Exception as e:
-                        st.error(f"خطا در رندر تصویر: {e}")
+                            if generated_image:
+                                st.success("✨ تصویر با موفقیت توسط Gemini 3.1 Flash-Lite Image ساخته شد!")
+                                st.image(generated_image, caption=image_prompt, use_container_width=True)
+                                log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر Gemini 3.1 Flash-Lite", image_prompt)
+                                success_img = True
+                                break
+                            else:
+                                if response and response.text:
+                                    st.info("پاسخ مدل:")
+                                    st.markdown(response.text)
+                                    success_img = True
+                                    break
+                        except Exception as e:
+                            st.session_state.api_index += 1
+                            if attempt == len(API_KEYS_LIST) - 1:
+                                st.error(f"❌ خطا در ارتباط با مدل تصویرساز جمنای: {str(e)}")
+                    
+                    if not success_img:
+                        st.error("❌ تصویر تولید نشد. لطفاً مجدد روی دکمه کلیک کنید.")
             else:
                 st.warning("⚠️ لطفاً متن پرامپت را وارد کنید.")
 
