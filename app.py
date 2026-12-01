@@ -2,8 +2,11 @@ import streamlit as st
 import sqlite3
 import datetime
 import os
+import random
+import requests
 import google.generativeai as genai
 from PIL import Image
+from io import BytesIO
 
 # تنظیمات اصلی صفحه
 st.set_page_config(page_title="آرین چت | هوش مصنوعی پیشرفته", page_icon="🤖", layout="centered")
@@ -25,7 +28,6 @@ def get_gemini_model():
         try:
             if current_key:
                 genai.configure(api_key=current_key)
-            # استفاده از مدل gemini-3-flash-preview به درخواست شما
             model = genai.GenerativeModel('gemini-3-flash-preview')
             return model
         except Exception:
@@ -160,7 +162,7 @@ else:
 
     menu = st.sidebar.selectbox(
         "منوی اصلی سایت 👇",
-        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی تخصصی ایده‌پردازی و طراحی", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
+        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی طراحی و تولید تصویر", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
     )
 
     conn = sqlite3.connect("database.db", check_same_thread=False)
@@ -247,33 +249,50 @@ else:
                         if attempt == len(API_KEYS_LIST) - 1:
                             st.error(f"❌ خطا در ارتباط با هوش مصنوعی (تمامی سهمیه‌ها مصرف شده‌اند): {str(e)}")
 
-    # ----------------- بخش استودیوی ایده‌پردازی و طراحی -----------------
-    elif menu == "🎨 استودیوی تخصصی ایده‌پردازی و طراحی":
-        st.title("🎨 استودیوی طراحی و ایده‌پردازی تصویری")
-        st.write("ایده یا توصیف تصویر خود را بنویسید تا هوش مصنوعی با کمک کلیدهای چرخشی، ساختار و جزئیات گرافیکی آن را طراحی کند.")
+    # ----------------- بخش استودیوی طراحی و تولید تصویر -----------------
+    elif menu == "🎨 استودیوی طراحی و تولید تصویر":
+        st.title("🎨 استودیوی طراحی و تولید تصویر")
+        st.write("ایده خود را بنویسید تا هم جزئیات و پرامپت حرفه‌ای آن با جمنای طراحی شود و هم تصویر نهایی مستقیماً رندر و نمایش داده شود.")
         
         image_prompt = st.text_input("توضیح تصویر (مثلا: A luxury sports car in cyber city, 8k resolution):")
         
-        if st.button("طراحی و ایده‌پردازی 🚀"):
+        if st.button("طراحی و رندر تصویر نهایی 🚀"):
             if image_prompt:
-                with st.spinner("در حال پردازش درخواست با سیستم چندکلیدی... لطفا صبور باشید ⏳"):
-                    success_designed = False
+                with st.spinner("در حال پردازش و تولید تصویر با سیستم چندکلیدی... لطفا صبور باشید ⏳"):
+                    # ۱. ابتدا دریافت پرامپت و جزئیات حرفه‌ای از جمنای
+                    ai_description = ""
                     for attempt in range(len(API_KEYS_LIST)):
                         try:
                             model = get_gemini_model()
-                            response = model.generate_content(
-                                f"Create a professional, highly detailed visual description and structured prompt layout for: {image_prompt}"
+                            res = model.generate_content(
+                                f"Create a short, vivid, highly detailed English prompt for image generation based on: {image_prompt}"
                             )
-                            st.success("✨ ایده‌پردازی و جزئیات حرفه‌ای تصویر آماده شد:")
-                            st.markdown(response.text)
-                            
-                            log_activity(st.session_state.user_phone, st.session_state.user_name, "طراحی تصویر", image_prompt)
-                            success_designed = True
+                            ai_description = res.text
                             break
-                        except Exception as e:
+                        except Exception:
                             st.session_state.api_index += 1
-                            if attempt == len(API_KEYS_LIST) - 1:
-                                st.error(f"❌ خطا در سهمیه کلیدها: {str(e)}")
+                    
+                    # ۲. تولید و نمایش تصویر نهایی با موتور گرافیکی پایدار
+                    try:
+                        random_seed = random.randint(1, 99999999)
+                        image_url = f"https://image.pollinations.ai/prompt/{requests.utils.quote(image_prompt)}?width=1024&height=1024&nologo=true&seed={random_seed}"
+                        
+                        response = requests.get(image_url, timeout=35)
+                        if response.status_code == 200 and len(response.content) > 500:
+                            img = Image.open(BytesIO(response.content))
+                            
+                            st.success("✨ تصویر شما با موفقیت طراحی و ساخته شد!")
+                            st.image(img, caption=image_prompt, use_container_width=True)
+                            
+                            if ai_description:
+                                with st.expiarable("مشاهده پرامپت تخصصی هوش مصنوعی"):
+                                    st.markdown(ai_description)
+                                    
+                            log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر", image_prompt)
+                        else:
+                            st.error("❌ سرور موقتاً شلوغ است. لطفاً مجدد روی دکمه ساخت بزنید.")
+                    except Exception as e:
+                        st.error(f"خطا در رندر تصویر: {e}")
             else:
                 st.warning("⚠️ لطفاً متن پرامپت را وارد کنید.")
 
