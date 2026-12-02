@@ -4,8 +4,6 @@ import datetime
 import os
 import random
 import google.generativeai as genai
-from PIL import Image
-from io import BytesIO
 
 # تنظیمات اصلی صفحه
 st.set_page_config(page_title="آرین چت | هوش مصنوعی پیشرفته", page_icon="🤖", layout="centered")
@@ -164,7 +162,7 @@ else:
 
     menu = st.sidebar.selectbox(
         "منوی اصلی سایت 👇",
-        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی تصویرساز رایگان (Flux)", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
+        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی رندر تصویر پیشرفته", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
     )
 
     conn = sqlite3.connect("database.db", check_same_thread=False)
@@ -251,23 +249,23 @@ else:
                         if attempt == len(API_KEYS_LIST) - 1:
                             st.error(f"❌ خطا در ارتباط با هوش مصنوعی (تمامی سهمیه‌ها مصرف شده‌اند): {str(e)}")
 
-    # ----------------- استودیوی تصویرساز رایگان (Flux) -----------------
-    elif menu == "🎨 استودیوی تصویرساز رایگان (Flux)":
-        st.title("🎨 استودیوی تولید تصویر رایگان و فوق‌العاده (Flux)")
-        st.write("پرامپت خود را وارد کنید تا تصویر باکیفیت بالا بدون نیاز به شارژ حساب و کاملاً رایگان رندر شود.")
+    # ----------------- استودیوی رندر تصویر پیشرفته -----------------
+    elif menu == "🎨 استودیوی رندر تصویر پیشرفته":
+        st.title("🎨 استودیوی تولید و رندر تصویر حرفه‌ای")
+        st.write("پرامپت خود را وارد کنید تا تصویر با بالاترین کیفیت و جزئیات دقیق رندر شود.")
         
         image_prompt = st.text_input("توضیح و پرامپت تصویر مورد نظر (فارسی یا انگلیسی):")
         
-        if st.button("تولید تصویر رایگان 🚀"):
+        if st.button("تولید تصویر حرفه‌ای 🚀"):
             if image_prompt:
-                with st.spinner("در حال آماده‌سازی پرامپت و بارگذاری تصویر... لطفا صبور باشید ⏳"):
+                with st.spinner("در حال پردازش پرامپت و رندر تصویر... لطفا صبور باشید ⏳"):
                     try:
-                        # ترجمه و بهینه‌سازی پرامپت توسط جمنای
+                        # ترجمه و بهینه‌سازی حرفه‌ای پرامپت توسط جمنای
                         english_prompt = image_prompt
                         try:
                             model = get_gemini_model()
                             res = model.generate_content(
-                                f"Convert this prompt into a vivid, highly detailed professional English prompt for high-end image generation: {image_prompt}"
+                                f"Convert this prompt into a vivid, highly detailed professional English prompt for high-end image rendering: {image_prompt}"
                             )
                             if res and res.text:
                                 english_prompt = res.text.strip().replace("\n", " ")
@@ -277,13 +275,14 @@ else:
                         import urllib.parse
                         encoded_prompt = urllib.parse.quote(english_prompt)
                         random_seed = random.randint(1000, 99999999)
-                        # استفاده از لینک مستقیم برای بارگذاری آنی در مرورگر بدون خطای سرور
+                        
+                        # استفاده از موتور رندرینگ پیشرفته ابری
                         image_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1024&height=1024&nologo=true&seed={random_seed}&model=flux"
                         
-                        st.success("✨ تصویر شما با موفقیت آماده شد!")
+                        st.success("✨ تصویر شما با موفقیت و کیفیت بی‌نظیر رندر شد!")
                         st.image(image_url, caption=image_prompt, use_container_width=True)
                         
-                        log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر رایگان Flux", image_prompt)
+                        log_activity(st.session_state.user_phone, st.session_state.user_name, "رندر تصویر پیشرفته", image_prompt)
                     except Exception as e:
                         st.error(f"خطا در رندر تصویر: {e}")
             else:
