@@ -2,8 +2,9 @@ import streamlit as st
 import sqlite3
 import datetime
 import os
+import random
+import requests
 import google.generativeai as genai
-from openai import OpenAI
 from PIL import Image
 from io import BytesIO
 
@@ -164,7 +165,7 @@ else:
 
     menu = st.sidebar.selectbox(
         "منوی اصلی سایت 👇",
-        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی تصویرساز Sunburst", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
+        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی تصویرساز رایگان (Flux)", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
     )
 
     conn = sqlite3.connect("database.db", check_same_thread=False)
@@ -251,40 +252,46 @@ else:
                         if attempt == len(API_KEYS_LIST) - 1:
                             st.error(f"❌ خطا در ارتباط با هوش مصنوعی (تمامی سهمیه‌ها مصرف شده‌اند): {str(e)}")
 
-    # ----------------- استودیوی تصویرساز gpt-image-2.5-sunburst -----------------
-    elif menu == "🎨 استودیوی تصویرساز Sunburst":
-        st.title("🎨 استودیوی تولید تصویر (gpt-image-2.5-sunburst)")
-        st.write("پرامپت خود را وارد کنید تا تصویر با بالاترین کیفیت توسط مدل gpt-image-2.5-sunburst ساخته شود.")
+    # ----------------- استودیوی تصویرساز رایگان (Flux) -----------------
+    elif menu == "🎨 استودیوی تصویرساز رایگان (Flux)":
+        st.title("🎨 استودیوی تولید تصویر رایگان و فوق‌العاده (Flux)")
+        st.write("پرامپت خود را وارد کنید تا تصویر باکیفیت بالا بدون نیاز به شارژ حساب و کاملاً رایگان رندر شود.")
         
         image_prompt = st.text_input("توضیح و پرامپت تصویر مورد نظر (فارسی یا انگلیسی):")
         
-        if st.button("تولید تصویر با Sunburst 🚀"):
+        if st.button("تولید تصویر رایگان 🚀"):
             if image_prompt:
-                with st.spinner("در حال ارتباط با API و رندر تصویر با مدل gpt-image-2.5-sunburst... لطفا صبور باشید ⏳"):
+                with st.spinner("در حال بهینه‌سازی پرامپت و رندر تصویر با موتور Flux... لطفا صبور باشید ⏳"):
                     try:
-                        openai_api_key = os.environ.get("OPENAI_API_KEY", "")
-                        if not openai_api_key:
-                            st.error("❌ کلید OPENAI_API_KEY در تنظیمات محیطی Render تعریف نشده است!")
-                        else:
-                            client = OpenAI(api_key=openai_api_key)
-                            
-                            # درخواست تولید تصویر به مدل اختصاصی gpt-image-2.5-sunburst با کیفیت مجاز 'high'
-                            response = client.images.generate(
-                                model="gpt-image-2.5-sunburst",
-                                prompt=image_prompt,
-                                size="1024x1024",
-                                quality="high",
-                                n=1,
+                        # ابتدا متن کاربر توسط جمنای به یک پرامپت انگلیسی فوق‌العاده تبدیل می‌شود
+                        english_prompt = image_prompt
+                        try:
+                            model = get_gemini_model()
+                            res = model.generate_content(
+                                f"Convert this prompt into a vivid, highly detailed professional English prompt for high-end image generation: {image_prompt}"
                             )
+                            if res and res.text:
+                                english_prompt = res.text.strip().replace("\n", " ")
+                        except Exception:
+                            pass
+
+                        import urllib.parse
+                        encoded_prompt = urllib.parse.quote(english_prompt)
+                        random_seed = random.randint(1000, 99999999)
+                        image_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1024&height=1024&nologo=true&seed={random_seed}&model=flux"
+                        
+                        response = requests.get(image_url, timeout=60)
+                        if response.status_code == 200 and len(response.content) > 1000:
+                            img = Image.open(BytesIO(response.content))
                             
-                            image_url = response.data[0].url
+                            st.success("✨ تصویر شما با موفقیت و کیفیت عالی ساخته شد!")
+                            st.image(img, caption=image_prompt, use_container_width=True)
                             
-                            st.success("✨ تصویر شما با موفقیت توسط gpt-image-2.5-sunburst ساخته شد!")
-                            st.image(image_url, caption=image_prompt, use_container_width=True)
-                            
-                            log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر Sunburst", image_prompt)
+                            log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر رایگان Flux", image_prompt)
+                        else:
+                            st.error("❌ دریافت تصویر با تأخیر مواجه شد. لطفاً دوباره روی دکمه کلیک کنید.")
                     except Exception as e:
-                        st.error(f"❌ خطا در ارتباط با API: {e}")
+                        st.error(f"خطا در رندر تصویر: {e}")
             else:
                 st.warning("⚠️ لطفاً متن پرامپت را وارد کنید.")
 
