@@ -2,8 +2,10 @@ import streamlit as st
 import sqlite3
 import datetime
 import os
+import random
+import urllib.parse
 import google.generativeai as genai
-from PIL import Image
+from pillow import Image
 
 # تنظیمات اصلی صفحه
 st.set_page_config(page_title="آرین چت | هوش مصنوعی پیشرفته", page_icon="🤖", layout="centered")
@@ -162,7 +164,7 @@ else:
 
     menu = st.sidebar.selectbox(
         "منوی اصلی سایت 👇",
-        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی طراحی پرامپت و سناریو تصویر", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
+        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی رندر تصویر رایگان", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
     )
 
     conn = sqlite3.connect("database.db", check_same_thread=False)
@@ -249,38 +251,48 @@ else:
                         if attempt == len(API_KEYS_LIST) - 1:
                             st.error(f"❌ خطا در ارتباط با هوش مصنوعی (تمامی سهمیه‌ها مصرف شده‌اند): {str(e)}")
 
-    # ----------------- استودیوی طراحی پرامپت و سناریو تصویر -----------------
-    elif menu == "🎨 استودیوی طراحی پرامپت و سناریو تصویر":
-        st.title("🎨 استودیوی طراحی سناریو و جزئیات تصویری")
-        st.write("ایده یا توصیف خود را وارد کنید تا هوش مصنوعی جزئیات کامل بصری، نورپردازی و ساختار آن را طراحی کند.")
+    # ----------------- استودیوی رندر تصویر رایگان -----------------
+    elif menu == "🎨 استودیوی رندر تصویر رایگان":
+        st.title("🎨 استودیوی تولید و رندر تصویر رایگان")
+        st.write("پرامپت خود را وارد کنید تا تصویر با کیفیت مطلوب ساخته شده و مستقیماً به شما نمایش داده شود.")
         
-        image_prompt = st.text_input("توضیح ایده تصویر مورد نظر:")
+        image_prompt = st.text_input("توضیح تصویر مورد نظر (فارسی یا انگلیسی):")
         
-        if st.button("طراحی و تولید سناریوی تصویر 🚀"):
+        if st.button("تولید و نمایش تصویر 🚀"):
             if image_prompt:
-                with st.spinner("در حال پردازش و طراحی جزئیات بصری... لطفا صبور باشید ⏳"):
+                with st.spinner("در حال رندر تصویر... لطفا صبور باشید ⏳"):
                     try:
-                        model = get_gemini_model()
-                        response = model.generate_content(
-                            f"Create a detailed visual description, cinematic composition, lighting, and art direction for this image idea in Persian: {image_prompt}"
-                        )
-                        if response and response.text:
-                            st.success("✨ سناریو و جزئیات تصویری با موفقیت آماده شد!")
-                            st.markdown(response.text)
-                            log_activity(st.session_state.user_phone, st.session_state.user_name, "طراحی سناریو تصویر", image_prompt)
-                        else:
-                            st.error("⚠️ پاسخ معتبری دریافت نشد.")
+                        # ترجمه خودکار پرامپت فارسی به انگلیسی برای بهترین خکیفت تصویر
+                        final_prompt = image_prompt
+                        try:
+                            model = get_gemini_model()
+                            res = model.generate_content(f"Translate and optimize this for image generation in English: {image_prompt}")
+                            if res and res.text:
+                                final_prompt = res.text.strip().replace("\n", " ")
+                        except Exception:
+                            pass
+
+                        encoded_p = urllib.parse.quote(final_prompt)
+                        rand_seed = random.randint(1, 999999)
+                        
+                        # لینک مستقیم رندر تصویر بدون محدودیت و کاملا رایگان
+                        image_url = f"https://image.pollinations.ai/prompt/{encoded_p}?width=1024&height=1024&nologo=true&seed={rand_seed}"
+                        
+                        st.success("✨ تصویر شما با موفقیت ساخته شد!")
+                        st.image(image_url, caption=image_prompt, use_container_width=True)
+                        
+                        log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر", image_prompt)
                     except Exception as e:
-                        st.error(f"خطا در پردازش: {e}")
+                        st.error(f"خطا در تولید تصویر: {e}")
             else:
-                st.warning("⚠️ لطفاً ایده خود را وارد کنید.")
+                st.warning("⚠️ لطفاً متن پرامپت را وارد کنید.")
 
     # ----------------- بخش‌های دیگر -----------------
     elif menu == "🎬 استودیوی ویدیوی واقعی":
         st.title("🎬 استودیوی رندر ویدیو")
         video_prompt = st.text_input("پرامپت ویدیو:")
         if st.button("ساخت و رندر ویدیوی واقعی 🎥") and video_prompt:
-            st.info("سرویس ویدیویی آماده به کار است.")
+            st.video(f"https://image.pollinations.ai/prompt/cinematic%20video%20{video_prompt}?width=720&height=720&nologo=true")
 
     elif menu == "🔑 بخش ادمین":
         st.title("🔑 پنل مدیریت")
