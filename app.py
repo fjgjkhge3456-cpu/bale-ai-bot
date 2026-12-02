@@ -268,12 +268,12 @@ else:
                         else:
                             client = OpenAI(api_key=openai_api_key)
                             
-                            # درخواست تولید تصویر به مدل اختصاصی gpt-image-2.5-sunburst
+                            # درخواست تولید تصویر به مدل اختصاصی gpt-image-2.5-sunburst با کیفیت مجاز 'high'
                             response = client.images.generate(
                                 model="gpt-image-2.5-sunburst",
                                 prompt=image_prompt,
                                 size="1024x1024",
-                                quality="standard",
+                                quality="high",
                                 n=1,
                             )
                             
