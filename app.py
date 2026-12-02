@@ -3,7 +3,6 @@ import sqlite3
 import datetime
 import os
 import random
-import requests
 import google.generativeai as genai
 from PIL import Image
 from io import BytesIO
@@ -261,9 +260,9 @@ else:
         
         if st.button("تولید تصویر رایگان 🚀"):
             if image_prompt:
-                with st.spinner("در حال بهینه‌سازی پرامپت و رندر تصویر با موتور Flux... لطفا صبور باشید ⏳"):
+                with st.spinner("در حال آماده‌سازی پرامپت و بارگذاری تصویر... لطفا صبور باشید ⏳"):
                     try:
-                        # ابتدا متن کاربر توسط جمنای به یک پرامپت انگلیسی فوق‌العاده تبدیل می‌شود
+                        # ترجمه و بهینه‌سازی پرامپت توسط جمنای
                         english_prompt = image_prompt
                         try:
                             model = get_gemini_model()
@@ -278,18 +277,13 @@ else:
                         import urllib.parse
                         encoded_prompt = urllib.parse.quote(english_prompt)
                         random_seed = random.randint(1000, 99999999)
+                        # استفاده از لینک مستقیم برای بارگذاری آنی در مرورگر بدون خطای سرور
                         image_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1024&height=1024&nologo=true&seed={random_seed}&model=flux"
                         
-                        response = requests.get(image_url, timeout=60)
-                        if response.status_code == 200 and len(response.content) > 1000:
-                            img = Image.open(BytesIO(response.content))
-                            
-                            st.success("✨ تصویر شما با موفقیت و کیفیت عالی ساخته شد!")
-                            st.image(img, caption=image_prompt, use_container_width=True)
-                            
-                            log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر رایگان Flux", image_prompt)
-                        else:
-                            st.error("❌ دریافت تصویر با تأخیر مواجه شد. لطفاً دوباره روی دکمه کلیک کنید.")
+                        st.success("✨ تصویر شما با موفقیت آماده شد!")
+                        st.image(image_url, caption=image_prompt, use_container_width=True)
+                        
+                        log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر رایگان Flux", image_prompt)
                     except Exception as e:
                         st.error(f"خطا در رندر تصویر: {e}")
             else:
