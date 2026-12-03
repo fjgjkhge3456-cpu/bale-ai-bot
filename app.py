@@ -8,7 +8,7 @@ import google.generativeai as genai
 
 app = Flask(__name__)
 
-# مدیریت ۵ کلید جمنای به صورت چرخشی برای جلوگیری از خطای سهمیه (Quota Exceeded)
+# مدیریت ۵ کلید جمنای به صورت چرخشی برای جلوگیری از خطای سهمیه
 ENV_KEYS = os.environ.get("GEMINI_API_KEY", "")
 API_KEYS_LIST = [k.strip() for k in ENV_KEYS.split(",") if k.strip()]
 if not API_KEYS_LIST:
@@ -23,13 +23,14 @@ def get_gemini_model():
         try:
             if current_key:
                 genai.configure(api_key=current_key)
-            model = genai.GenerativeModel('gemini-3-flash-preview')
+            # استفاده از مدل پایدار و عمومی برای جلوگیری از خطای سهمیه
+            model = genai.GenerativeModel('gemini-2.5-flash')
             api_index = current_index
             return model
         except Exception:
             continue
     genai.configure(api_key=API_KEYS_LIST[0])
-    return genai.GenerativeModel('gemini-3-flash-preview')
+    return genai.GenerativeModel('gemini-2.5-flash')
 
 # دیتابیس
 def init_db():
@@ -384,6 +385,7 @@ def chat():
 
 @app.route("/api/image", methods=["POST"])
 def generate_image():
+    data.get("prompt") if False else None
     data = request.json
     prompt = data.get("prompt")
     try:
