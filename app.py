@@ -58,99 +58,242 @@ def init_db():
 
 init_db()
 
-# قالب HTML یکپارچه داخل خود فایل پایتون (بدون نیاز به پوشه templates)
+# قالب HTML بسیار پیشرفته، زیبا و پر امکانات
 HTML_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
     <meta charset="UTF-8">
-    <title>هوش مصنوعی اختصاصی آرین</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>هوش مصنوعی پیشرفته آرین</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <style>
-        body { font-family: Tahoma, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 0; }
-        .container { max-width: 800px; margin: 50px auto; background: #1e293b; padding: 30px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.5); }
-        input, button { width: 100%; padding: 12px; margin: 10px 0; border-radius: 8px; border: none; font-size: 16px; box-sizing: border-box; }
-        input { background: #334155; color: white; }
-        button { background: #3b82f6; color: white; cursor: pointer; font-weight: bold; }
-        button:hover { background: #2563eb; }
-        .hidden { display: none; }
-        .chat-box { height: 350px; background: #0f172a; border-radius: 8px; padding: 15px; overflow-y: scroll; margin-bottom: 15px; border: 1px solid #334155; }
-        .msg { margin: 10px 0; padding: 10px; border-radius: 6px; }
-        .user-msg { background: #1e3a8a; text-align: right; }
-        .bot-msg { background: #334155; text-align: right; }
+        :root {
+            --bg-color: #0f172a;
+            --sidebar-bg: #1e293b;
+            --card-bg: #1e293b;
+            --accent-color: #6366f1;
+            --accent-hover: #4f46e5;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --border-color: #334155;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: var(--bg-color); color: var(--text-main); height: 100vh; display: flex; overflow: hidden; }
+        
+        /* صفحه ورود */
+        #login-container {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(15, 23, 42, 0.95); display: flex; justify-content: center; align-items: center; z-index: 1000;
+        }
+        .login-card {
+            background: var(--card-bg); padding: 40px; border-radius: 16px; width: 100%; max-width: 420px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5); border: 1px solid var(--border-color); text-align: center;
+        }
+        .login-card h2 { margin-bottom: 20px; color: var(--text-main); font-size: 24px; }
+        .login-card input {
+            width: 100%; padding: 14px; margin: 12px 0; background: #0f172a; border: 1px solid var(--border-color);
+            border-radius: 8px; color: white; font-size: 15px; outline: none; transition: 0.3s;
+        }
+        .login-card input:focus { border-color: var(--accent-color); box-shadow: 0 0 8px rgba(99, 102, 241, 0.3); }
+        .login-card button {
+            width: 100%; padding: 14px; background: var(--accent-color); color: white; border: none;
+            border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; margin-top: 15px; transition: 0.3s;
+        }
+        .login-card button:hover { background: var(--accent-hover); }
+
+        /* سایدبار و منو */
+        aside {
+            width: 280px; background: var(--sidebar-bg); border-left: 1px solid var(--border-color);
+            display: flex; flex-direction: column; padding: 20px;
+        }
+        .brand { font-size: 20px; font-weight: bold; color: var(--text-main); margin-bottom: 30px; display: flex; align-items: center; gap: 10px; }
+        .brand i { color: var(--accent-color); }
+        .menu-list { list-style: none; display: flex; flex-direction: column; gap: 10px; flex-grow: 1; }
+        .menu-item {
+            padding: 12px 15px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 12px;
+            color: var(--text-muted); font-size: 15px; transition: 0.3s;
+        }
+        .menu-item:hover, .menu-item.active { background: var(--accent-color); color: white; }
+
+        /* محتوای اصلی */
+        main { flex-grow: 1; display: flex; flex-direction: column; height: 100%; background: var(--bg-color); }
+        header { padding: 20px 30px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; }
+        .user-badge { background: var(--sidebar-bg); padding: 8px 16px; border-radius: 20px; font-size: 14px; border: 1px solid var(--border-color); }
+
+        .content-area { flex-grow: 1; padding: 30px; overflow-y: auto; display: none; }
+        .content-area.active { display: flex; flex-direction: column; }
+
+        /* چت باکس */
+        .chat-box { flex-grow: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 15px; max-height: calc(100vh - 200px); }
+        .msg { max-width: 75%; padding: 14px 18px; border-radius: 12px; line-height: 1.6; font-size: 15px; word-wrap: break-word; }
+        .user-msg { background: var(--accent-color); color: white; align-self: flex-start; border-bottom-left-radius: 2px; }
+        .bot-msg { background: var(--sidebar-bg); color: var(--text-main); align-self: flex-end; border-bottom-right-radius: 2px; border: 1px solid var(--border-color); }
+        
+        .chat-input-area { display: flex; gap: 10px; padding: 20px; background: var(--sidebar-bg); border-top: 1px solid var(--border-color); }
+        .chat-input-area input {
+            flex-grow: 1; padding: 14px; background: #0f172a; border: 1px solid var(--border-color);
+            border-radius: 8px; color: white; font-size: 15px; outline: none;
+        }
+        .chat-input-area button {
+            padding: 0 25px; background: var(--accent-color); color: white; border: none; border-radius: 8px;
+            cursor: pointer; font-weight: bold; transition: 0.3s;
+        }
+        .chat-input-area button:hover { background: var(--accent-hover); }
+
+        /* استودیوی تصویر */
+        .image-studio { text-align: center; max-width: 600px; margin: 0 auto; width: 100%; }
+        .image-studio input { width: 100%; padding: 14px; background: var(--sidebar-bg); border: 1px solid var(--border-color); border-radius: 8px; color: white; margin-bottom: 15px; }
+        .image-studio button { width: 100%; padding: 14px; background: var(--accent-color); color: white; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; }
+        #image-result { margin-top: 25px; }
+        #image-result img { max-width: 100%; border-radius: 12px; box-shadow: 0 5px 15px rgba(0,0,0,0.5); border: 1px solid var(--border-color); }
+
+        .hidden { display: none !important; }
     </style>
 </head>
 <body>
-    <div class="container">
-        <!-- فرم ورود -->
-        <div id="login-section">
-            <h2>🔐 ورود به سامانه اختصاصی آرین</h2>
-            <input type="text" id="name" placeholder="نام و نام خانوادگی">
-            <input type="text" id="phone" placeholder="شماره تلفن همراه (مثلا 09123456789)">
-            <button onclick="login()">ورود به برنامه 🚀</button>
-        </div>
 
-        <!-- پنل اصلی -->
-        <div id="app-section" class="hidden">
-            <h2>🤖 دستیار هوشمند اختصاصی</h2>
-            <div class="chat-box" id="chat-box"></div>
-            <input type="text" id="user-input" placeholder="پیام خود را بنویسید...">
-            <button onclick="sendMessage()">ارسال پیام 💬</button>
-            <hr style="margin: 30px 0; border-color: #334155;">
-            
-            <h3>🎨 بخش تولید تصویر</h3>
-            <input type="text" id="img-prompt" placeholder="پرامپت تصویر به فارسی یا انگلیسی...">
-            <button onclick="generateImage()">ساخت تصویر 🖼️</button>
-            <div id="image-result" style="text-align: center; margin-top: 15px;"></div>
+    <!-- صفحه ورود -->
+    <div id="login-container">
+        <div class="login-card">
+            <h2>🔐 ورود به سامانه هوش مصنوعی</h2>
+            <p style="color: var(--text-muted); margin-bottom: 20px; font-size: 14px;">نام و شماره تلفن خود را وارد کنید تا چت‌های قبلی شما بازیابی شود.</p>
+            <input type="text" id="name-input" placeholder="نام و نام خانوادگی">
+            <input type="text" id="phone-input" placeholder="شماره تلفن (مثلا 09123456789)">
+            <button onclick="loginUser()">ورود به سامانه 🚀</button>
         </div>
     </div>
 
-    <script>
-        let userPhone = "";
-        let userName = "";
+    <!-- سایدبار منو -->
+    <aside id="sidebar" class="hidden">
+        <div class="brand"><i class="fa-solid fa-brain"></i> هوش مصنوعی آرین</div>
+        <ul class="menu-list">
+            <li class="menu-item active" onclick="switchTab('chat', this)"><i class="fa-solid fa-comments"></i> چت هوشمند با حافظه</li>
+            <li class="menu-item" onclick="switchTab('image', this)"><i class="fa-solid fa-image"></i> استودیوی رندر تصویر</li>
+            <li class="menu-item" onclick="location.reload()"><i class="fa-solid fa-right-from-bracket"></i> خروج از حساب</li>
+        </ul>
+    </aside>
 
-        function login() {
-            userName = document.getElementById("name").value;
-            userPhone = document.getElementById("phone").value;
-            if(!userName || !userPhone) {
-                alert("لطفا اطلاعات را کامل وارد کنید.");
+    <!-- پنل اصلی -->
+    <main id="main-app" class="hidden">
+        <header>
+            <h3 id="current-title">چت هوشمند و تحلیل</h3>
+            <div class="user-badge"><i class="fa-solid fa-user-circle"></i> <span id="display-name">کاربر</span></div>
+        </header>
+
+        <!-- تب اول: چت -->
+        <div id="chat-tab" class="content-area active">
+            <div class="chat-box" id="chat-box">
+                <div class="msg bot-msg">سلام! من دستیار هوشمند شما هستم. چطور می‌توانم کمکتان کنم؟</div>
+            </div>
+            <div class="chat-input-area">
+                <input type="text" id="user-msg" placeholder="پیام خود را بنویسید..." onkeypress="if(event.key === 'Enter') sendMessage()">
+                <button onclick="sendMessage()"><i class="fa-solid fa-paper-plane"></i> ارسال</button>
+            </div>
+        </div>
+
+        <!-- تب دوم: تصویر -->
+        <div id="image-tab" class="content-area">
+            <div class="image-studio">
+                <h2 style="margin-bottom: 15px;">🎨 استودیوی تولید تصویر پیشرفته</h2>
+                <p style="color: var(--text-muted); margin-bottom: 20px;">تصویر یا ایده‌ای که در ذهن دارید را بنویسید تا رندر شود.</p>
+                <input type="text" id="img-prompt" placeholder="پرامپت تصویر به فارسی یا انگلیسی...">
+                <button onclick="generateImage()">ساخت و رندر تصویر 🖼️</button>
+                <div id="image-result"></div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        let currentUserPhone = "";
+        let currentUserName = "";
+
+        function loginUser() {
+            let name = document.getElementById("name-input").value;
+            let phone = document.getElementById("phone-input").value;
+            if(!name || !phone) {
+                alert("لطفاً نام و شماره تلفن را وارد کنید.");
                 return;
             }
+            
             fetch('/api/login', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({name: userName, phone: userPhone})
+                body: JSON.stringify({name: name, phone: phone})
             })
             .then(res => res.json())
             .then(data => {
                 if(data.status === "success") {
-                    document.getElementById("login-section").classList.add("hidden");
-                    document.getElementById("app-section").classList.remove("hidden");
-                } else {
-                    alert(data.message);
+                    currentUserPhone = phone;
+                    currentUserName = name;
+                    document.getElementById("display-name").innerText = name;
+                    document.getElementById("login-container").classList.add("hidden");
+                    document.getElementById("sidebar").classList.remove("hidden");
+                    document.getElementById("main-app").classList.remove("hidden");
+                    loadChatHistory();
+                }
+            });
+        }
+
+        function switchTab(tabName, element) {
+            document.querySelectorAll('.content-area').forEach(el => el.classList.remove('active'));
+            document.querySelectorAll('.menu-item').forEach(el => el.classList.remove('active'));
+            
+            if(tabName === 'chat') {
+                document.getElementById('chat-tab').classList.add('active');
+                document.getElementById('current-title').innerText = "چت هوشمند و تحلیل";
+            } else if(tabName === 'image') {
+                document.getElementById('image-tab').classList.add('active');
+                document.getElementById('current-title').innerText = "استودیوی رندر تصویر";
+            }
+            element.classList.add('active');
+        }
+
+        function loadChatHistory() {
+            fetch('/api/get_history', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({phone: currentUserPhone})
+            })
+            .then(res => res.json())
+            .then(data => {
+                if(data.status === "success") {
+                    let chatBox = document.getElementById("chat-box");
+                    chatBox.innerHTML = "";
+                    data.history.forEach(item => {
+                        if(item.role === 'user') {
+                            chatBox.innerHTML += `<div class='msg user-msg'>${item.content}</div>`;
+                        } else {
+                            chatBox.innerHTML += `<div class='msg bot-msg'>${item.content}</div>`;
+                        }
+                    });
+                    chatBox.scrollTop = chatBox.scrollHeight;
                 }
             });
         }
 
         function sendMessage() {
-            let input = document.getElementById("user-input");
+            let input = document.getElementById("user-msg");
             let chatBox = document.getElementById("chat-box");
-            let text = input.value;
+            let text = input.value.trim();
             if(!text) return;
 
-            chatBox.innerHTML += `<div class='msg user-msg'><b>شما:</b> ${text}</div>`;
+            chatBox.innerHTML += `<div class='msg user-msg'>${text}</div>`;
             input.value = "";
             chatBox.scrollTop = chatBox.scrollHeight;
 
             fetch('/api/chat', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({phone: userPhone, message: text})
+                body: JSON.stringify({phone: currentUserPhone, message: text})
             })
             .then(res => res.json())
             .then(data => {
                 if(data.status === "success") {
-                    chatBox.innerHTML += `<div class='msg bot-msg'><b>هوش مصنوعی:</b> ${data.reply}</div>`;
+                    chatBox.innerHTML += `<div class='msg bot-msg'>${data.reply}</div>`;
                     chatBox.scrollTop = chatBox.scrollHeight;
+                } else {
+                    chatBox.innerHTML += `<div class='msg bot-msg' style="color: #f87171;">خطا در دریافت پاسخ.</div>`;
                 }
             });
         }
@@ -159,7 +302,7 @@ HTML_TEMPLATE = """
             let prompt = document.getElementById("img-prompt").value;
             let resultDiv = document.getElementById("image-result");
             if(!prompt) return;
-            resultDiv.innerHTML = "در حال ساخت تصویر... لطفا صبور باشید ⏳";
+            resultDiv.innerHTML = "<p style='color: var(--text-muted); margin-top: 15px;'>در حال رندر تصویر باکیفیت... لطفا صبور باشید ⏳</p>";
 
             fetch('/api/image', {
                 method: 'POST',
@@ -169,9 +312,9 @@ HTML_TEMPLATE = """
             .then(res => res.json())
             .then(data => {
                 if(data.status === "success") {
-                    resultDiv.innerHTML = `<img src="${data.image_url}" style="max-width:100%; border-radius:8px;" />`;
+                    resultDiv.innerHTML = `<img src="${data.image_url}" alt="Rendered Image" />`;
                 } else {
-                    resultDiv.innerHTML = "خطا در تولید تصویر.";
+                    resultDiv.innerHTML = "<p style='color: #f87171;'>خطا در تولید تصویر.</p>";
                 }
             });
         }
@@ -190,7 +333,7 @@ def login():
     name = data.get("name")
     phone = data.get("phone")
     if not name or not phone:
-        return jsonify({"status": "error", "message": "لطفا نام و شماره تلفن را وارد کنید."})
+        return jsonify({"status": "error", "message": "اطلاعات ناقص است."})
     
     conn = sqlite3.connect("database.db", check_same_thread=False)
     cursor = conn.cursor()
@@ -201,7 +344,20 @@ def login():
                        (phone, name, str(datetime.datetime.now())))
         conn.commit()
     conn.close()
-    return jsonify({"status": "success", "name": name, "phone": phone})
+    return jsonify({"status": "success", "name": name})
+
+@app.route("/api/get_history", methods=["POST"])
+def get_history():
+    data = request.json
+    phone = data.get("phone")
+    conn = sqlite3.connect("database.db", check_same_thread=False)
+    cursor = conn.cursor()
+    cursor.execute("SELECT role, content FROM chat_history WHERE phone = ? ORDER BY id ASC", (phone,))
+    rows = cursor.fetchall()
+    conn.close()
+    
+    history = [{"role": r[0], "content": r[1]} for r in rows]
+    return jsonify({"status": "success", "history": history})
 
 @app.route("/api/chat", methods=["POST"])
 def chat():
@@ -211,11 +367,23 @@ def chat():
     
     try:
         model = get_gemini_model()
-        response = model.generate_content(message)
-        reply = response.text if response and response.text else "پاسخی دریافت نشد."
         
+        # استخراج تاریخچه چت کاربر از دیتابیس برای حفظ حافظه گفتگو
         conn = sqlite3.connect("database.db", check_same_thread=False)
         cursor = conn.cursor()
+        cursor.execute("SELECT role, content FROM chat_history WHERE phone = ? ORDER BY id ASC", (phone,))
+        rows = cursor.fetchall()
+        
+        gemini_history = []
+        for r in rows:
+            g_role = "user" if r[0] == "user" else "model"
+            gemini_history.append({"role": g_role, "parts": [r[1]]})
+            
+        chat_session = model.start_chat(history=gemini_history)
+        response = chat_session.send_message(message)
+        reply = response.text if response and response.text else "پاسخی دریافت نشد."
+        
+        # ذخیره پیام جدید کاربر و پاسخ ربات در دیتابیس
         cursor.execute("INSERT INTO chat_history (phone, role, content, timestamp) VALUES (?, 'user', ?, ?)", (phone, message, str(datetime.datetime.now())))
         cursor.execute("INSERT INTO chat_history (phone, role, content, timestamp) VALUES (?, 'assistant', ?, ?)", (phone, reply, str(datetime.datetime.now())))
         cursor.execute("UPDATE users SET text_count = text_count + 1 WHERE phone = ?", (phone,))
