@@ -8,7 +8,7 @@ import google.generativeai as genai
 
 app = Flask(__name__)
 
-# مدیریت کلیدهای جمنای برای چت
+# مدیریت ۵ کلید جمنای به صورت چرخشی برای جلوگیری از خطای سهمیه (Quota Exceeded)
 ENV_KEYS = os.environ.get("GEMINI_API_KEY", "")
 API_KEYS_LIST = [k.strip() for k in ENV_KEYS.split(",") if k.strip()]
 if not API_KEYS_LIST:
@@ -58,7 +58,7 @@ def init_db():
 
 init_db()
 
-# قالب HTML بسیار پیشرفته، زیبا و پر امکانات
+# قالب HTML کامل و مدرن
 HTML_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -81,7 +81,6 @@ HTML_TEMPLATE = """
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
         body { background-color: var(--bg-color); color: var(--text-main); height: 100vh; display: flex; overflow: hidden; }
         
-        /* صفحه ورود */
         #login-container {
             position: fixed; top: 0; left: 0; width: 100%; height: 100%;
             background: rgba(15, 23, 42, 0.95); display: flex; justify-content: center; align-items: center; z-index: 1000;
@@ -102,7 +101,6 @@ HTML_TEMPLATE = """
         }
         .login-card button:hover { background: var(--accent-hover); }
 
-        /* سایدبار و منو */
         aside {
             width: 280px; background: var(--sidebar-bg); border-left: 1px solid var(--border-color);
             display: flex; flex-direction: column; padding: 20px;
@@ -116,7 +114,6 @@ HTML_TEMPLATE = """
         }
         .menu-item:hover, .menu-item.active { background: var(--accent-color); color: white; }
 
-        /* محتوای اصلی */
         main { flex-grow: 1; display: flex; flex-direction: column; height: 100%; background: var(--bg-color); }
         header { padding: 20px 30px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; }
         .user-badge { background: var(--sidebar-bg); padding: 8px 16px; border-radius: 20px; font-size: 14px; border: 1px solid var(--border-color); }
@@ -124,7 +121,6 @@ HTML_TEMPLATE = """
         .content-area { flex-grow: 1; padding: 30px; overflow-y: auto; display: none; }
         .content-area.active { display: flex; flex-direction: column; }
 
-        /* چت باکس */
         .chat-box { flex-grow: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 15px; max-height: calc(100vh - 200px); }
         .msg { max-width: 75%; padding: 14px 18px; border-radius: 12px; line-height: 1.6; font-size: 15px; word-wrap: break-word; }
         .user-msg { background: var(--accent-color); color: white; align-self: flex-start; border-bottom-left-radius: 2px; }
@@ -141,7 +137,6 @@ HTML_TEMPLATE = """
         }
         .chat-input-area button:hover { background: var(--accent-hover); }
 
-        /* استودیوی تصویر */
         .image-studio { text-align: center; max-width: 600px; margin: 0 auto; width: 100%; }
         .image-studio input { width: 100%; padding: 14px; background: var(--sidebar-bg); border: 1px solid var(--border-color); border-radius: 8px; color: white; margin-bottom: 15px; }
         .image-studio button { width: 100%; padding: 14px; background: var(--accent-color); color: white; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; }
@@ -153,18 +148,16 @@ HTML_TEMPLATE = """
 </head>
 <body>
 
-    <!-- صفحه ورود -->
     <div id="login-container">
         <div class="login-card">
             <h2>🔐 ورود به سامانه هوش مصنوعی</h2>
-            <p style="color: var(--text-muted); margin-bottom: 20px; font-size: 14px;">نام و شماره تلفن خود را وارد کنید تا چت‌های قبلی شما بازیابی شود.</p>
+            <p style="color: var(--text-muted); margin-bottom: 20px; font-size: 14px;">نام و شماره تلفن خود را وارد کنید.</p>
             <input type="text" id="name-input" placeholder="نام و نام خانوادگی">
             <input type="text" id="phone-input" placeholder="شماره تلفن (مثلا 09123456789)">
             <button onclick="loginUser()">ورود به سامانه 🚀</button>
         </div>
     </div>
 
-    <!-- سایدبار منو -->
     <aside id="sidebar" class="hidden">
         <div class="brand"><i class="fa-solid fa-brain"></i> هوش مصنوعی آرین</div>
         <ul class="menu-list">
@@ -174,17 +167,15 @@ HTML_TEMPLATE = """
         </ul>
     </aside>
 
-    <!-- پنل اصلی -->
     <main id="main-app" class="hidden">
         <header>
             <h3 id="current-title">چت هوشمند و تحلیل</h3>
             <div class="user-badge"><i class="fa-solid fa-user-circle"></i> <span id="display-name">کاربر</span></div>
         </header>
 
-        <!-- تب اول: چت -->
         <div id="chat-tab" class="content-area active">
             <div class="chat-box" id="chat-box">
-                <div class="msg bot-msg">سلام! من دستیار هوشمند شما هستم. چطور می‌توانم کمکتان کنم؟</div>
+                <div class="msg bot-msg">سلام! سیستم از ۵ کلید سهمیه چرخشی استفاده می‌کند. چطور کمکتان کنم؟</div>
             </div>
             <div class="chat-input-area">
                 <input type="text" id="user-msg" placeholder="پیام خود را بنویسید..." onkeypress="if(event.key === 'Enter') sendMessage()">
@@ -192,12 +183,11 @@ HTML_TEMPLATE = """
             </div>
         </div>
 
-        <!-- تب دوم: تصویر -->
         <div id="image-tab" class="content-area">
             <div class="image-studio">
                 <h2 style="margin-bottom: 15px;">🎨 استودیوی تولید تصویر پیشرفته</h2>
-                <p style="color: var(--text-muted); margin-bottom: 20px;">تصویر یا ایده‌ای که در ذهن دارید را بنویسید تا رندر شود.</p>
-                <input type="text" id="img-prompt" placeholder="پرامپت تصویر به فارسی یا انگلیسی...">
+                <p style="color: var(--text-muted); margin-bottom: 20px;">ایده تصویر خود را بنویسید تا رندر شود.</p>
+                <input type="text" id="img-prompt" placeholder="پرامپت تصویر...">
                 <button onclick="generateImage()">ساخت و رندر تصویر 🖼️</button>
                 <div id="image-result"></div>
             </div>
@@ -293,7 +283,7 @@ HTML_TEMPLATE = """
                     chatBox.innerHTML += `<div class='msg bot-msg'>${data.reply}</div>`;
                     chatBox.scrollTop = chatBox.scrollHeight;
                 } else {
-                    chatBox.innerHTML += `<div class='msg bot-msg' style="color: #f87171;">خطا در دریافت پاسخ.</div>`;
+                    chatBox.innerHTML += `<div class='msg bot-msg' style="color: #f87171;">خطا در دریافت پاسخ: ${data.message}</div>`;
                 }
             });
         }
@@ -368,7 +358,6 @@ def chat():
     try:
         model = get_gemini_model()
         
-        # استخراج تاریخچه چت کاربر از دیتابیس برای حفظ حافظه گفتگو
         conn = sqlite3.connect("database.db", check_same_thread=False)
         cursor = conn.cursor()
         cursor.execute("SELECT role, content FROM chat_history WHERE phone = ? ORDER BY id ASC", (phone,))
@@ -383,7 +372,6 @@ def chat():
         response = chat_session.send_message(message)
         reply = response.text if response and response.text else "پاسخی دریافت نشد."
         
-        # ذخیره پیام جدید کاربر و پاسخ ربات در دیتابیس
         cursor.execute("INSERT INTO chat_history (phone, role, content, timestamp) VALUES (?, 'user', ?, ?)", (phone, message, str(datetime.datetime.now())))
         cursor.execute("INSERT INTO chat_history (phone, role, content, timestamp) VALUES (?, 'assistant', ?, ?)", (phone, reply, str(datetime.datetime.now())))
         cursor.execute("UPDATE users SET text_count = text_count + 1 WHERE phone = ?", (phone,))
