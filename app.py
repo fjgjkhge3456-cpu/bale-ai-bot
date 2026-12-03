@@ -24,7 +24,7 @@ def get_gemini_model():
             if current_key:
                 genai.configure(api_key=current_key)
             # استفاده از مدل پایدار و عمومی برای جلوگیری از خطای سهمیه
-            model = genai.GenerativeModel('gemini-2.5-flash')
+            model = genai.GenerativeModel('gemini-3-flash-preview')
             api_index = current_index
             return model
         except Exception:
