@@ -5,7 +5,7 @@ import os
 import random
 import urllib.parse
 import google.generativeai as genai
-from pillow import Image
+from PIL import Image
 
 # تنظیمات اصلی صفحه
 st.set_page_config(page_title="آرین چت | هوش مصنوعی پیشرفته", page_icon="🤖", layout="centered")
@@ -262,7 +262,6 @@ else:
             if image_prompt:
                 with st.spinner("در حال رندر تصویر... لطفا صبور باشید ⏳"):
                     try:
-                        # ترجمه خودکار پرامپت فارسی به انگلیسی برای بهترین خکیفت تصویر
                         final_prompt = image_prompt
                         try:
                             model = get_gemini_model()
@@ -275,7 +274,6 @@ else:
                         encoded_p = urllib.parse.quote(final_prompt)
                         rand_seed = random.randint(1, 999999)
                         
-                        # لینک مستقیم رندر تصویر بدون محدودیت و کاملا رایگان
                         image_url = f"https://image.pollinations.ai/prompt/{encoded_p}?width=1024&height=1024&nologo=true&seed={rand_seed}"
                         
                         st.success("✨ تصویر شما با موفقیت ساخته شد!")
