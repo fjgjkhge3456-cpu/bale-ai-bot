@@ -1,4 +1,4 @@
-import streamlit as st
+import gradio as gr
 import sqlite3
 import datetime
 import os
@@ -7,9 +7,6 @@ import urllib.parse
 import google.generativeai as genai
 from PIL import Image
 
-# تنظیمات اصلی صفحه
-st.set_page_config(page_title="آرین چت | هوش مصنوعی پیشرفته", page_icon="🤖", layout="centered")
-
 # مدیریت کلیدهای جمنای برای چت
 ENV_KEYS = os.environ.get("GEMINI_API_KEY", "")
 API_KEYS_LIST = [k.strip() for k in ENV_KEYS.split(",") if k.strip()]
@@ -17,25 +14,26 @@ API_KEYS_LIST = [k.strip() for k in ENV_KEYS.split(",") if k.strip()]
 if not API_KEYS_LIST:
     API_KEYS_LIST = [""]
 
-def get_gemini_model():
-    """سیستم هوشمند چرخش بین ۵ کلید برای جلوگیری از اتمام سهمیه چت"""
-    if "api_index" not in st.session_state:
-        st.session_state.api_index = 0
+def get_gemini_model(model_name='gemini-3-flash-preview'):
+    """سیستم هوشمند چرخش بین ۵ کلید برای جلوگیری از اتمام سهمیه"""
+    if "api_index" not in globals():
+        global api_index
+        api_index = 0
         
     for i in range(len(API_KEYS_LIST)):
-        current_index = (st.session_state.api_index + i) % len(API_KEYS_LIST)
+        current_index = (api_index + i) % len(API_KEYS_LIST)
         current_key = API_KEYS_LIST[current_index]
         try:
             if current_key:
                 genai.configure(api_key=current_key)
-            model = genai.GenerativeModel('gemini-3-flash-preview')
-            st.session_state.api_index = current_index
+            model = genai.GenerativeModel(model_name)
+            api_index = current_index
             return model
         except Exception:
             continue
             
     genai.configure(api_key=API_KEYS_LIST[0])
-    return genai.GenerativeModel('gemini-3-flash-preview')
+    return genai.GenerativeModel(model_name)
 
 # راه‌اندازی دیتابیس با قابلیت ذخیره‌سازی دائمی تاریخچه چت‌ها
 def init_db():
@@ -75,16 +73,6 @@ def init_db():
 
 init_db()
 
-# مقداردهی نشست‌ها (Session State)
-if "authenticated" not in st.session_state:
-    st.session_state.authenticated = False
-if "user_phone" not in st.session_state:
-    st.session_state.user_phone = ""
-if "user_name" not in st.session_state:
-    st.session_state.user_name = ""
-if "messages" not in st.session_state:
-    st.session_state.messages = []
-
 def log_activity(phone, name, action_type, content):
     conn = sqlite3.connect("database.db", check_same_thread=False)
     cursor = conn.cursor()
@@ -114,10 +102,22 @@ def load_chat_from_db(phone):
     
     history = []
     for row in rows:
-        history.append({"role": row[0], "content": row[1]})
-    return history
+        history.append((row[1] if row[0] == 'user' else None, row[1] if row[0] == 'assistant' else None))
+    # گرادیو تاریخچه را به صورت لیست زوجی (user, assistant) می‌خواهد
+    formatted_history = []
+    temp_u = None
+    for row in rows:
+        if row[0] == 'user':
+            temp_u = row[1]
+        else:
+            formatted_history.append((temp_u, row[1]))
+            temp_u = None
+    return formatted_history
 
-def get_or_create_user(phone, name):
+def authenticate_user(name, phone):
+    if not name or not phone:
+        return gr.update(visible=True), gr.update(visible=False), "❌ لطفاً نام و شماره تلفن را وارد کنید."
+    
     conn = sqlite3.connect("database.db", check_same_thread=False)
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM users WHERE phone = ?", (phone,))
@@ -129,175 +129,123 @@ def get_or_create_user(phone, name):
         )
         conn.commit()
     conn.close()
-
-# ----------------- سیستم ورود با بازیابی دائمی چت‌ها -----------------
-if not st.session_state.authenticated:
-    st.title("🔐 ورود به هوش مصنوعی آرین")
-    st.write("لطفاً نام و شماره تلفن خود را وارد کنید. با ورود مجدد با همین شماره، تمام چت‌های قبلی‌تان بازیابی می‌شود!")
     
-    name_input = st.text_input("نام و نام خانوادگی:")
-    phone_input = st.text_input("شماره تلفن همراه (مثلا 09123456789):")
+    log_activity(phone, name, "ورود", "کاربر وارد سامانه شد")
+    history = load_chat_from_db(phone)
     
-    if st.button("ورود به سامانه و بارگذاری چت‌ها 🚀"):
-        if name_input and phone_input:
-            st.session_state.user_name = name_input
-            st.session_state.user_phone = phone_input
-            st.session_state.authenticated = True
-            
-            get_or_create_user(phone_input, name_input)
-            log_activity(phone_input, name_input, "ورود", "کاربر وارد سامانه شد")
-            
-            st.session_state.messages = load_chat_from_db(phone_input)
-            st.rerun()
-        else:
-            st.error("❌ لطفاً هم نام و هم شماره تلفن را وارد کنید.")
+    return gr.update(visible=False), gr.update(visible=True), f"خوش آمدید {name} عزیز!"
 
-else:
-    st.sidebar.success(f"👤 کاربر: {st.session_state.user_name}")
-    st.sidebar.info(f"📞 شماره: {st.session_state.user_phone}")
-    st.sidebar.caption(f"🔑 تعداد کلیدهای فعال سهمیه چت: {len(API_KEYS_LIST)}")
-    
-    if st.sidebar.button("خروج از حساب 🚪"):
-        st.session_state.authenticated = False
-        st.session_state.messages = []
-        st.rerun()
-
-    menu = st.sidebar.selectbox(
-        "منوی اصلی سایت 👇",
-        ["💬 چت هوشمند با حافظه و تصویر", "🎨 استودیوی رندر تصویر رایگان", "🎬 استودیوی ویدیوی واقعی", "🔑 بخش ادمین"]
-    )
-
-    conn = sqlite3.connect("database.db", check_same_thread=False)
-    cursor = conn.cursor()
-    cursor.execute("SELECT text_count, image_count, video_count FROM users WHERE phone = ?", (st.session_state.user_phone,))
-    u_data = cursor.fetchone()
-    t_cnt, i_cnt, v_cnt = u_data if u_data else (0, 0, 0)
-    conn.close()
-
-    # ----------------- چت هوشمند جمنای (کاملاً سالم و پایدار با ۵ کلید) -----------------
-    if menu == "💬 چت هوشمند با حافظه و تصویر":
-        st.title("💬 چت هوشمند و تحلیل تصویر (Google Gemini)")
-        st.write(f"سلام {st.session_state.user_name} جان! سیستم از ۵ کلید سهمیه به صورت چرخشی استفاده می‌کند.")
+# ساخت رابط کاربری با Gradio
+with gr.themes.Soft() as theme:
+    with gr.Blocks(theme=theme, title="آرین چت | هوش مصنوعی پیشرفته") as demo:
+        current_phone = gr.State("")
+        current_name = gr.State("")
         
-        for message in st.session_state.messages:
-            with st.chat_message(message["role"]):
-                st.markdown(message["content"])
+        # صفحه ورود
+        with gr.Column() as login_page:
+            gr.Markdown("# 🔐 ورود به هوش مصنوعی آرین")
+            gr.Markdown("نام و شماره تلفن خود را وارد کنید تا چت‌های قبلی‌تان بازیابی شود.")
+            in_name = gr.Textbox(label="نام و نام خانوادگی")
+            in_phone = gr.Textbox(label="شماره تلفن همراه (مثلا 09123456789)")
+            login_btn = gr.Button("ورود به سامانه 🚀", variant="primary")
+            login_status = gr.Markdown()
 
-        col1, col2 = st.columns([4, 1])
-        with col2:
-            uploaded_image = st.file_uploader("📎 آپلود عکس", type=["jpg", "png", "jpeg"], label_visibility="collapsed")
-        
-        with col1:
-            user_prompt = st.chat_input("پیام خود را بنویسید...")
+        # پنل اصلی سایت (پس از ورود)
+        with gr.Column(visible=False) as main_app:
+            gr.Markdown("# 🤖 سامانه جامع هوش مصنوعی آرین")
+            
+            with gr.Tabs():
+                # تب اول: چت هوشمند
+                with gr.TabItem("💬 چت هوشمند با حافظه"):
+                    chatbot = gr.Chatbot(label="گفتگو با جمنای")
+                    msg = gr.Textbox(label="پیام خود را بنویسید...")
+                    clear = gr.Button("پاک کردن گفتگو")
 
-        if uploaded_image:
-            st.image(uploaded_image, caption="تصویر انتخاب شده برای ارسال", width=200)
-
-        if user_prompt or uploaded_image:
-            prompt_text = user_prompt if user_prompt else "این تصویر را تحلیل کن و توضیح بده:"
-            
-            conn = sqlite3.connect("database.db", check_same_thread=False)
-            cursor = conn.cursor()
-            cursor.execute("UPDATE users SET text_count = text_count + 1 WHERE phone = ?", (st.session_state.user_phone,))
-            conn.commit()
-            conn.close()
-            
-            log_activity(st.session_state.user_phone, st.session_state.user_name, "چت", prompt_text)
-            
-            display_text = prompt_text + (" [📷 همراه با عکس]" if uploaded_image else "")
-            
-            st.session_state.messages.append({"role": "user", "content": display_text})
-            save_chat_to_db(st.session_state.user_phone, "user", display_text)
-            
-            with st.chat_message("user"):
-                st.markdown(display_text)
-
-            with st.chat_message("assistant"):
-                success_response = False
-                for attempt in range(len(API_KEYS_LIST)):
-                    try:
-                        model = get_gemini_model()
+                    def user_chat(user_message, history, phone, name):
+                        if not user_message:
+                            return history, ""
                         
-                        gemini_history = []
-                        for m in st.session_state.messages[:-1]:
-                            role = "user" if m["role"] == "user" else "model"
-                            clean_content = m["content"].replace(" [📷 همراه با عکس]", "")
-                            gemini_history.append({"role": role, "parts": [clean_content]})
-
-                        chat_session = model.start_chat(history=gemini_history)
-
-                        if uploaded_image:
-                            img = Image.open(uploaded_image)
-                            response = chat_session.send_message([prompt_text, img])
-                            full_response = response.text if response and response.text else "⚠️ پاسخ معتبری دریافت نشد."
-                            st.markdown(full_response)
-                        else:
-                            response_stream = chat_session.send_message(prompt_text, stream=True)
-                            
-                            def generate_chunks():
-                                for chunk in response_stream:
-                                    if chunk.text:
-                                        yield chunk.text
-
-                            full_response = st.write_stream(generate_chunks())
+                        save_chat_to_db(phone, "user", user_message)
+                        log_activity(phone, name, "چت", user_message)
                         
-                        st.session_state.messages.append({"role": "assistant", "content": full_response})
-                        save_chat_to_db(st.session_state.user_phone, "assistant", full_response)
-                        success_response = True
-                        break
-                    
-                    except Exception as e:
-                        st.session_state.api_index += 1
-                        if attempt == len(API_KEYS_LIST) - 1:
-                            st.error(f"❌ خطا در ارتباط با هوش مصنوعی (تمامی سهمیه‌ها مصرف شده‌اند): {str(e)}")
-
-    # ----------------- استودیوی رندر تصویر رایگان -----------------
-    elif menu == "🎨 استودیوی رندر تصویر رایگان":
-        st.title("🎨 استودیوی تولید و رندر تصویر رایگان")
-        st.write("پرامپت خود را وارد کنید تا تصویر با کیفیت مطلوب ساخته شده و مستقیماً به شما نمایش داده شود.")
-        
-        image_prompt = st.text_input("توضیح تصویر مورد نظر (فارسی یا انگلیسی):")
-        
-        if st.button("تولید و نمایش تصویر 🚀"):
-            if image_prompt:
-                with st.spinner("در حال رندر تصویر... لطفا صبور باشید ⏳"):
-                    try:
-                        final_prompt = image_prompt
                         try:
+                            model = get_gemini_model('gemini-3-flash-preview')
+                            
+                            gemini_history = []
+                            for h in history:
+                                if h[0]: gemini_history.append({"role": "user", "parts": [h[0]]})
+                                if h[1]: gemini_history.append({"role": "model", "parts": [h[1]]})
+                                
+                            chat_session = model.start_chat(history=gemini_history)
+                            response = chat_session.send_message(user_message)
+                            bot_reply = response.text if response and response.text else "⚠️ پاسخ معتبری دریافت نشد."
+                        except Exception as e:
+                            bot_reply = f"❌ خطا در ارتباط با هوش مصنوعی: {str(e)}"
+                            
+                        save_chat_to_db(phone, "assistant", bot_reply)
+                        history.append((user_message, bot_reply))
+                        return history, ""
+
+                    msg.submit(user_chat, [msg, chatbot, current_phone, current_name], [chatbot, msg])
+
+                # تب دوم: استودیوی تولید تصویر
+                with gr.TabItem("🎨 استودیوی رندر تصویر"):
+                    gr.Markdown("### تولید تصویر باکیفیت بالا")
+                    img_prompt = gr.Textbox(label="پرامپت تصویر مورد نظر (فارسی یا انگلیسی):")
+                    img_btn = gr.Button("تولید تصویر 🚀")
+                    output_image = gr.Image(label="تصویر خروجی")
+
+                    def generate_image_func(prompt):
+                        if not prompt:
+                            return None
+                        try:
+                            # بهینه‌سازی پرامپت با جمنای
                             model = get_gemini_model()
-                            res = model.generate_content(f"Translate and optimize this for image generation in English: {image_prompt}")
-                            if res and res.text:
-                                final_prompt = res.text.strip().replace("\n", " ")
-                        except Exception:
-                            pass
+                            res = model.generate_content(f"Translate and optimize this into a detailed professional English prompt for image generation: {prompt}")
+                            final_p = res.text.strip().replace("\n", " ") if res and res.text else prompt
+                            
+                            encoded_p = urllib.parse.quote(final_p)
+                            rand_seed = random.randint(1, 999999)
+                            image_url = f"https://image.pollinations.ai/prompt/{encoded_p}?width=1024&height=1024&nologo=true&seed={rand_seed}"
+                            return image_url
+                        except Exception as e:
+                            return None
 
-                        encoded_p = urllib.parse.quote(final_prompt)
-                        rand_seed = random.randint(1, 999999)
-                        
-                        image_url = f"https://image.pollinations.ai/prompt/{encoded_p}?width=1024&height=1024&nologo=true&seed={rand_seed}"
-                        
-                        st.success("✨ تصویر شما با موفقیت ساخته شد!")
-                        st.image(image_url, caption=image_prompt, use_container_width=True)
-                        
-                        log_activity(st.session_state.user_phone, st.session_state.user_name, "تولید تصویر", image_prompt)
-                    except Exception as e:
-                        st.error(f"خطا در تولید تصویر: {e}")
-            else:
-                st.warning("⚠️ لطفاً متن پرامپت را وارد کنید.")
+                    img_btn.click(generate_image_func, inputs=[img_prompt], outputs=[output_image])
 
-    # ----------------- بخش‌های دیگر -----------------
-    elif menu == "🎬 استودیوی ویدیوی واقعی":
-        st.title("🎬 استودیوی رندر ویدیو")
-        video_prompt = st.text_input("پرامپت ویدیو:")
-        if st.button("ساخت و رندر ویدیوی واقعی 🎥") and video_prompt:
-            st.video(f"https://image.pollinations.ai/prompt/cinematic%20video%20{video_prompt}?width=720&height=720&nologo=true")
+                # تب سوم: پنل مدیریت
+                with gr.TabItem("🔑 بخش ادمین"):
+                    admin_pass = gr.Textbox(label="رمز عبور ادمین", type="password")
+                    admin_btn = gr.Button("ورود به پنل")
+                    admin_output = gr.Textbox(label="گزارش کاربران", lines=10)
 
-    elif menu == "🔑 بخش ادمین":
-        st.title("🔑 پنل مدیریت")
-        if st.text_input("رمز عبور:", type="password") == "2345":
-            conn = sqlite3.connect("database.db", check_same_thread=False)
-            cursor = conn.cursor()
-            cursor.execute("SELECT phone, name, text_count FROM users")
-            for u in cursor.fetchall():
-                st.write(f"📞 {u[0]} | 👤 {u[1]} | پیام‌ها: {u[2]}")
-            conn.close()
+                    def load_admin(pwd):
+                        if pwd == "2345":
+                            conn = sqlite3.connect("database.db", check_same_thread=False)
+                            cursor = conn.cursor()
+                            cursor.execute("SELECT phone, name, text_count FROM users")
+                            rows = cursor.fetchall()
+                            conn.close()
+                            res = "لیست کاربران ثبت‌نام شده:\n-------------------\n"
+                            for u in rows:
+                                res += f"📞 شماره: {u[0]} | 👤 نام: {u[1]} | پیام‌ها: {u[2]}\n"
+                            return res
+                        else:
+                            return "❌ رمز عبور اشتباه است!"
+
+                    admin_btn.click(load_admin, inputs=[admin_pass], outputs=[admin_output])
+
+        # منطق دکمه ورود
+        def handle_login(name, phone):
+            res_login, res_app, status_msg = authenticate_user(name, phone)
+            history = load_chat_from_db(phone) if phone else []
+            return res_login, res_app, status_msg, phone, name, history
+
+        login_btn.click(
+            handle_login,
+            inputs=[in_name, in_phone],
+            outputs=[login_page, main_app, login_status, current_phone, current_name, chatbot]
+        )
+
+if __name__ == "__main__":
+    demo.launch(server_name="0.0.0.0", server_port=7860)
