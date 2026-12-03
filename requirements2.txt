@@ -1,4 +1,4 @@
-gradio
+streamlit
 google-generativeai
 Pillow
 requests
