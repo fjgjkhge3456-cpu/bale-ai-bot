@@ -30,7 +30,7 @@ def get_gemini_model():
         except Exception:
             continue
     genai.configure(api_key=API_KEYS_LIST[0])
-    return genai.GenerativeModel('gemini-2.5-flash')
+    return genai.GenerativeModel('gemini-3-flash-preview')
 
 # دیتابیس
 def init_db():
