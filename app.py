@@ -5,6 +5,9 @@ import os
 import random
 import urllib.parse
 import google.generativeai as genai
+from PIL import Image
+import io
+import base64
 
 app = Flask(__name__)
 
@@ -14,16 +17,13 @@ API_KEYS_LIST = [k.strip() for k in ENV_KEYS.split(",") if k.strip()]
 if not API_KEYS_LIST:
     API_KEYS_LIST = [""]
 
-# لیست مدل‌های پشتیبان برای پایداری ۱۰۰ درصدی
 MODELS_LIST = ['gemini-2.5-flash', 'gemini-3-flash-preview']
-
 global_key_index = 0
 
-def get_gemini_model_and_chat(gemini_history, message):
+def get_gemini_model_and_chat(gemini_history, message, image_obj=None):
     global global_key_index
     total_keys = len(API_KEYS_LIST)
     
-    # تلاش به ازای تمامی کلیدها و مدل‌ها برای رد شدن از خطای سهمیه
     for attempt in range(total_keys * len(MODELS_LIST)):
         current_key = API_KEYS_LIST[global_key_index % total_keys]
         current_model_name = MODELS_LIST[(attempt // total_keys) % len(MODELS_LIST)]
@@ -36,14 +36,16 @@ def get_gemini_model_and_chat(gemini_history, message):
                 
             model = genai.GenerativeModel(current_model_name)
             chat_session = model.start_chat(history=gemini_history)
-            response = chat_session.send_message(message)
+            
+            if image_obj:
+                response = chat_session.send_message([message, image_obj])
+            else:
+                response = chat_session.send_message(message)
             
             if response and response.text:
-                # اگر موفق بود، ایندکس کلید را برای درخواست بعدی جلو می‌بریم
                 global_key_index = (global_key_index + 1) % total_keys
                 return response.text
         except Exception as e:
-            # اگر خطای سهمیه یا هر خطای دیگری داد، به کلید بعدی می‌رویم
             global_key_index = (global_key_index + 1) % total_keys
             continue
             
@@ -76,7 +78,7 @@ def init_db():
 
 init_db()
 
-# قالب HTML کامل و مدرن
+# قالب HTML کامل و مدرن همراه با آپلود عکس، فایل و دوربین
 HTML_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -139,21 +141,33 @@ HTML_TEMPLATE = """
         .content-area { flex-grow: 1; padding: 30px; overflow-y: auto; display: none; }
         .content-area.active { display: flex; flex-direction: column; }
 
-        .chat-box { flex-grow: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 15px; max-height: calc(100vh - 200px); }
+        .chat-box { flex-grow: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 15px; max-height: calc(100vh - 220px); }
         .msg { max-width: 75%; padding: 14px 18px; border-radius: 12px; line-height: 1.6; font-size: 15px; word-wrap: break-word; }
         .user-msg { background: var(--accent-color); color: white; align-self: flex-start; border-bottom-left-radius: 2px; }
         .bot-msg { background: var(--sidebar-bg); color: var(--text-main); align-self: flex-end; border-bottom-right-radius: 2px; border: 1px solid var(--border-color); }
+        .msg img { max-width: 100%; border-radius: 8px; margin-top: 8px; }
         
-        .chat-input-area { display: flex; gap: 10px; padding: 20px; background: var(--sidebar-bg); border-top: 1px solid var(--border-color); }
-        .chat-input-area input {
+        /* پنل ورودی چت و ابزارها */
+        .chat-input-wrapper { background: var(--sidebar-bg); border-top: 1px solid var(--border-color); padding: 15px 20px; }
+        .preview-container { display: flex; gap: 10px; margin-bottom: 10px; align-items: center; }
+        .preview-thumb { position: relative; width: 60px; height: 60px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border-color); }
+        .preview-thumb img { width: 100%; height: 100%; object-fit: cover; }
+        .preview-thumb .remove-btn { position: absolute; top: 2px; right: 2px; background: rgba(0,0,0,0.7); color: white; border: none; border-radius: 50%; width: 18px; height: 18px; font-size: 10px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+
+        .chat-input-area { display: flex; gap: 10px; align-items: center; }
+        .chat-input-area input[type="text"] {
             flex-grow: 1; padding: 14px; background: #0f172a; border: 1px solid var(--border-color);
             border-radius: 8px; color: white; font-size: 15px; outline: none;
         }
-        .chat-input-area button {
-            padding: 0 25px; background: var(--accent-color); color: white; border: none; border-radius: 8px;
-            cursor: pointer; font-weight: bold; transition: 0.3s;
-        }
-        .chat-input-area button:hover { background: var(--accent-hover); }
+        .icon-btn { background: #334155; color: white; border: none; width: 45px; height: 45px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 18px; transition: 0.3s; }
+        .icon-btn:hover { background: var(--accent-color); }
+        .send-btn { padding: 0 25px; height: 45px; background: var(--accent-color); color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; transition: 0.3s; display: flex; align-items: center; gap: 8px; }
+        .send-btn:hover { background: var(--accent-hover); }
+
+        /* مودال دوربین */
+        #camera-modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 2000; justify-content: center; align-items: center; flex-direction: column; }
+        #camera-modal video { width: 100%; max-width: 500px; border-radius: 12px; border: 2px solid var(--border-color); }
+        .camera-actions { margin-top: 15px; display: flex; gap: 15px; }
 
         .image-studio { text-align: center; max-width: 600px; margin: 0 auto; width: 100%; }
         .image-studio input { width: 100%; padding: 14px; background: var(--sidebar-bg); border: 1px solid var(--border-color); border-radius: 8px; color: white; margin-bottom: 15px; }
@@ -176,6 +190,15 @@ HTML_TEMPLATE = """
         </div>
     </div>
 
+    <!-- مودال دوربین -->
+    <div id="camera-modal">
+        <video id="camera-stream" autoplay playsinline></video>
+        <div class="camera-actions">
+            <button class="send-btn" onclick="capturePhoto()"><i class="fa-solid fa-camera"></i> ثبت عکس</button>
+            <button class="send-btn" style="background: #ef4444;" onclick="closeCamera()">بستن</button>
+        </div>
+    </div>
+
     <aside id="sidebar" class="hidden">
         <div class="brand"><i class="fa-solid fa-brain"></i> هوش مصنوعی آرین</div>
         <ul class="menu-list">
@@ -193,11 +216,23 @@ HTML_TEMPLATE = """
 
         <div id="chat-tab" class="content-area active">
             <div class="chat-box" id="chat-box">
-                <div class="msg bot-msg">سلام! سیستم چرخش خودکار بین ۵ کلید فعال است. چطور کمکتان کنم؟</div>
+                <div class="msg bot-msg">سلام! سیستم با قابلیت آپلود تصویر، فایل و دوربین آماده است. چطور کمکتان کنم؟</div>
             </div>
-            <div class="chat-input-area">
-                <input type="text" id="user-msg" placeholder="پیام خود را بنویسید..." onkeypress="if(event.key === 'Enter') sendMessage()">
-                <button onclick="sendMessage()"><i class="fa-solid fa-paper-plane"></i> ارسال</button>
+            
+            <div class="chat-input-wrapper">
+                <div id="preview-box" class="preview-container hidden">
+                    <div class="preview-thumb">
+                        <img id="thumb-img" src="" alt="preview">
+                        <button class="remove-btn" onclick="removeImage()">✕</button>
+                    </div>
+                </div>
+                <div class="chat-input-area">
+                    <input type="file" id="file-input" accept="image/*" class="hidden" onchange="handleFileSelect(event)">
+                    <button class="icon-btn" title="آپلود تصویر یا فایل" onclick="document.getElementById('file-input').click()"><i class="fa-solid fa-paperclip"></i></button>
+                    <button class="icon-btn" title="گرفتن عکس با دوربین" onclick="openCamera()"><i class="fa-solid fa-camera"></i></button>
+                    <input type="text" id="user-msg" placeholder="پیام خود را بنویسید..." onkeypress="if(event.key === 'Enter') sendMessage()">
+                    <button class="send-btn" onclick="sendMessage()"><i class="fa-solid fa-paper-plane"></i> ارسال</button>
+                </div>
             </div>
         </div>
 
@@ -215,6 +250,8 @@ HTML_TEMPLATE = """
     <script>
         let currentUserPhone = "";
         let currentUserName = "";
+        let selectedBase64Image = null;
+        let mediaStream = null;
 
         function loginUser() {
             let name = document.getElementById("name-input").value;
@@ -257,6 +294,59 @@ HTML_TEMPLATE = """
             element.classList.add('active');
         }
 
+        function handleFileSelect(event) {
+            let file = event.target.files[0];
+            if(file) {
+                let reader = new FileReader();
+                reader.onload = function(e) {
+                    selectedBase64Image = e.target.result;
+                    document.getElementById("thumb-img").src = selectedBase64Image;
+                    document.getElementById("preview-box").classList.remove("hidden");
+                }
+                reader.readAsDataURL(file);
+            }
+        }
+
+        function removeImage() {
+            selectedBase64Image = null;
+            document.getElementById("preview-box").classList.add("hidden");
+            document.getElementById("file-input").value = "";
+        }
+
+        async function openCamera() {
+            const modal = document.getElementById("camera-modal");
+            const video = document.getElementById("camera-stream");
+            modal.style.display = "flex";
+            try {
+                mediaStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+                video.srcObject = mediaStream;
+            } catch(err) {
+                alert("دسترسی به دوربین امکان‌پذیر نیست یا مسدود شده است.");
+                modal.style.display = "none";
+            }
+        }
+
+        function closeCamera() {
+            if(mediaStream) {
+                mediaStream.getTracks().forEach(track => track.stop());
+            }
+            document.getElementById("camera-modal").style.display = "none";
+        }
+
+        function capturePhoto() {
+            const video = document.getElementById("camera-stream");
+            let canvas = document.createElement("canvas");
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            let ctx = canvas.getContext("2d");
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            
+            selectedBase64Image = canvas.toDataURL("image/jpeg");
+            document.getElementById("thumb-img").src = selectedBase64Image;
+            document.getElementById("preview-box").classList.remove("hidden");
+            closeCamera();
+        }
+
         function loadChatHistory() {
             fetch('/api/get_history', {
                 method: 'POST',
@@ -269,8 +359,9 @@ HTML_TEMPLATE = """
                     let chatBox = document.getElementById("chat-box");
                     chatBox.innerHTML = "";
                     data.history.forEach(item => {
+                        let imgTag = item.image ? `<br><img src="${item.image}">` : "";
                         if(item.role === 'user') {
-                            chatBox.innerHTML += `<div class='msg user-msg'>${item.content}</div>`;
+                            chatBox.innerHTML += `<div class='msg user-msg'>${item.content}${imgTag}</div>`;
                         } else {
                             chatBox.innerHTML += `<div class='msg bot-msg'>${item.content}</div>`;
                         }
@@ -284,16 +375,20 @@ HTML_TEMPLATE = """
             let input = document.getElementById("user-msg");
             let chatBox = document.getElementById("chat-box");
             let text = input.value.trim();
-            if(!text) return;
+            if(!text && !selectedBase64Image) return;
 
-            chatBox.innerHTML += `<div class='msg user-msg'>${text}</div>`;
+            let currentImg = selectedBase64Image;
+            let imgTagHtml = currentImg ? `<br><img src="${currentImg}">` : "";
+            
+            chatBox.innerHTML += `<div class='msg user-msg'>${text}${imgTagHtml}</div>`;
             input.value = "";
+            removeImage();
             chatBox.scrollTop = chatBox.scrollHeight;
 
             fetch('/api/chat', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({phone: currentUserPhone, message: text})
+                body: JSON.stringify({phone: currentUserPhone, message: text, image: currentImg})
             })
             .then(res => res.json())
             .then(data => {
@@ -364,7 +459,7 @@ def get_history():
     rows = cursor.fetchall()
     conn.close()
     
-    history = [{"role": r[0], "content": r[1]} for r in rows]
+    history = [{"role": r[0], "content": r[1], "image": None} for r in rows]
     return jsonify({"status": "success", "history": history})
 
 @app.route("/api/chat", methods=["POST"])
@@ -372,6 +467,7 @@ def chat():
     data = request.json
     phone = data.get("phone")
     message = data.get("message")
+    img_base64 = data.get("image")
     
     try:
         conn = sqlite3.connect("database.db", check_same_thread=False)
@@ -384,8 +480,16 @@ def chat():
             g_role = "user" if r[0] == "user" else "model"
             gemini_history.append({"role": g_role, "parts": [r[1]]})
             
-        # استفاده از تابع چرخش هوشمند بین کلیدها
-        reply = get_gemini_model_and_chat(gemini_history, message)
+        pil_image = None
+        if img_base64:
+            header, encoded = img_base64.split(",", 1)
+            image_data = base64.b64decode(encoded)
+            pil_image = Image.open(io.BytesIO(image_data))
+            
+        if not message and pil_image:
+            message = "این تصویر را تحلیل کن و توضیح بده:"
+            
+        reply = get_gemini_model_and_chat(gemini_history, message, pil_image)
         
         if not reply:
             reply = "⚠️ تمامی سهمیه‌های کلیدها به اتمام رسیده است. لطفاً کمی صبر کنید."
@@ -405,7 +509,6 @@ def generate_image():
     data = request.json
     prompt = data.get("prompt")
     try:
-        # بهینه‌سازی پرامپت با چرخش خودکار کلیدها
         reply = get_gemini_model_and_chat([], f"Translate and optimize this into a detailed professional English prompt for image generation: {prompt}")
         final_p = reply.strip().replace("\n", " ") if reply else prompt
         
