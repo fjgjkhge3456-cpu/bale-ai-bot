@@ -8,29 +8,46 @@ import google.generativeai as genai
 
 app = Flask(__name__)
 
-# مدیریت ۵ کلید جمنای به صورت چرخشی برای جلوگیری از خطای سهمیه
+# مدیریت هوشمند ۵ کلید جمنای به صورت چرخشی
 ENV_KEYS = os.environ.get("GEMINI_API_KEY", "")
 API_KEYS_LIST = [k.strip() for k in ENV_KEYS.split(",") if k.strip()]
 if not API_KEYS_LIST:
     API_KEYS_LIST = [""]
 
-api_index = 0
-def get_gemini_model():
-    global api_index
-    for i in range(len(API_KEYS_LIST)):
-        current_index = (api_index + i) % len(API_KEYS_LIST)
-        current_key = API_KEYS_LIST[current_index]
+# لیست مدل‌های پشتیبان برای پایداری ۱۰۰ درصدی
+MODELS_LIST = ['gemini-2.5-flash', 'gemini-3-flash-preview']
+
+global_key_index = 0
+
+def get_gemini_model_and_chat(gemini_history, message):
+    global global_key_index
+    total_keys = len(API_KEYS_LIST)
+    
+    # تلاش به ازای تمامی کلیدها و مدل‌ها برای رد شدن از خطای سهمیه
+    for attempt in range(total_keys * len(MODELS_LIST)):
+        current_key = API_KEYS_LIST[global_key_index % total_keys]
+        current_model_name = MODELS_LIST[(attempt // total_keys) % len(MODELS_LIST)]
+        
         try:
             if current_key:
                 genai.configure(api_key=current_key)
-            # استفاده از مدل پایدار و عمومی برای جلوگیری از خطای سهمیه
-            model = genai.GenerativeModel('gemini-3-flash-preview')
-            api_index = current_index
-            return model
-        except Exception:
+            else:
+                genai.configure()
+                
+            model = genai.GenerativeModel(current_model_name)
+            chat_session = model.start_chat(history=gemini_history)
+            response = chat_session.send_message(message)
+            
+            if response and response.text:
+                # اگر موفق بود، ایندکس کلید را برای درخواست بعدی جلو می‌بریم
+                global_key_index = (global_key_index + 1) % total_keys
+                return response.text
+        except Exception as e:
+            # اگر خطای سهمیه یا هر خطای دیگری داد، به کلید بعدی می‌رویم
+            global_key_index = (global_key_index + 1) % total_keys
             continue
-    genai.configure(api_key=API_KEYS_LIST[0])
-    return genai.GenerativeModel('gemini-3-flash-preview')
+            
+    return None
 
 # دیتابیس
 def init_db():
@@ -176,7 +193,7 @@ HTML_TEMPLATE = """
 
         <div id="chat-tab" class="content-area active">
             <div class="chat-box" id="chat-box">
-                <div class="msg bot-msg">سلام! سیستم از ۵ کلید سهمیه چرخشی استفاده می‌کند. چطور کمکتان کنم؟</div>
+                <div class="msg bot-msg">سلام! سیستم چرخش خودکار بین ۵ کلید فعال است. چطور کمکتان کنم؟</div>
             </div>
             <div class="chat-input-area">
                 <input type="text" id="user-msg" placeholder="پیام خود را بنویسید..." onkeypress="if(event.key === 'Enter') sendMessage()">
@@ -357,8 +374,6 @@ def chat():
     message = data.get("message")
     
     try:
-        model = get_gemini_model()
-        
         conn = sqlite3.connect("database.db", check_same_thread=False)
         cursor = conn.cursor()
         cursor.execute("SELECT role, content FROM chat_history WHERE phone = ? ORDER BY id ASC", (phone,))
@@ -369,9 +384,11 @@ def chat():
             g_role = "user" if r[0] == "user" else "model"
             gemini_history.append({"role": g_role, "parts": [r[1]]})
             
-        chat_session = model.start_chat(history=gemini_history)
-        response = chat_session.send_message(message)
-        reply = response.text if response and response.text else "پاسخی دریافت نشد."
+        # استفاده از تابع چرخش هوشمند بین کلیدها
+        reply = get_gemini_model_and_chat(gemini_history, message)
+        
+        if not reply:
+            reply = "⚠️ تمامی سهمیه‌های کلیدها به اتمام رسیده است. لطفاً کمی صبر کنید."
         
         cursor.execute("INSERT INTO chat_history (phone, role, content, timestamp) VALUES (?, 'user', ?, ?)", (phone, message, str(datetime.datetime.now())))
         cursor.execute("INSERT INTO chat_history (phone, role, content, timestamp) VALUES (?, 'assistant', ?, ?)", (phone, reply, str(datetime.datetime.now())))
@@ -385,13 +402,12 @@ def chat():
 
 @app.route("/api/image", methods=["POST"])
 def generate_image():
-    data.get("prompt") if False else None
     data = request.json
     prompt = data.get("prompt")
     try:
-        model = get_gemini_model()
-        res = model.generate_content(f"Translate and optimize this into a detailed professional English prompt for image generation: {prompt}")
-        final_p = res.text.strip().replace("\n", " ") if res and res.text else prompt
+        # بهینه‌سازی پرامپت با چرخش خودکار کلیدها
+        reply = get_gemini_model_and_chat([], f"Translate and optimize this into a detailed professional English prompt for image generation: {prompt}")
+        final_p = reply.strip().replace("\n", " ") if reply else prompt
         
         encoded_p = urllib.parse.quote(final_p)
         rand_seed = random.randint(1, 999999)
