@@ -11,7 +11,7 @@ import base64
 
 app = Flask(__name__)
 
-# مدیریت دقیق ۶ کلید جمنای به صورت چرخشی روی مدل 3-flash-preview
+# مدیریت دقیق ۶ کلید جمنای به صورت چرخشی
 ENV_KEYS = os.environ.get("GEMINI_API_KEY", "")
 API_KEYS_LIST = [k.strip() for k in ENV_KEYS.split(",") if k.strip()]
 if not API_KEYS_LIST:
@@ -23,7 +23,6 @@ def get_gemini_model_and_chat(gemini_history, message, image_obj=None):
     global global_key_index
     total_keys = len(API_KEYS_LIST) if len(API_KEYS_LIST) > 0 else 1
     
-    # تلاش چرخشی میان کلیدها
     for attempt in range(total_keys):
         current_index = global_key_index % total_keys
         current_key = API_KEYS_LIST[current_index]
@@ -46,17 +45,14 @@ def get_gemini_model_and_chat(gemini_history, message, image_obj=None):
                 used_key_num = current_index + 1
                 reply_text = response.text + f"\n\n<small style='color: #6366f1; opacity: 0.8;'>⚙️ [ارسال شده با کلید شماره {used_key_num} از ۶]</small>"
                 
-                # جابجایی به کلید بعدی برای پیام بعدی
                 global_key_index = (global_key_index + 1) % total_keys
                 return reply_text
         except Exception as e:
-            # در صورت خطا در کلید فعلی، فوراً به کلید بعدی می‌رویم
             global_key_index = (global_key_index + 1) % total_keys
             continue
             
     return None
 
-# دیتابیس
 def init_db():
     conn = sqlite3.connect("database.db", check_same_thread=False)
     cursor = conn.cursor()
@@ -83,7 +79,7 @@ def init_db():
 
 init_db()
 
-# قالب HTML کامل و مدرن
+# قالب HTML همراه با لوگوی حرفه‌ای، قابلیت نصب (PWA) و چرخش دقیق کلیدها
 HTML_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -130,8 +126,12 @@ HTML_TEMPLATE = """
             width: 280px; background: var(--sidebar-bg); border-left: 1px solid var(--border-color);
             display: flex; flex-direction: column; padding: 20px;
         }
-        .brand { font-size: 20px; font-weight: bold; color: var(--text-main); margin-bottom: 30px; display: flex; align-items: center; gap: 10px; }
-        .brand i { color: var(--accent-color); }
+        .brand { font-size: 18px; font-weight: bold; color: var(--text-main); margin-bottom: 25px; display: flex; align-items: center; gap: 12px; }
+        .logo-icon {
+            width: 40px; height: 40px; background: linear-gradient(135deg, #6366f1, #a855f7);
+            border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px; color: white;
+            box-shadow: 0 4px 12px rgba(99, 102, 241, 0.4);
+        }
         .menu-list { list-style: none; display: flex; flex-direction: column; gap: 10px; flex-grow: 1; }
         .menu-item {
             padding: 12px 15px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 12px;
@@ -141,7 +141,7 @@ HTML_TEMPLATE = """
 
         main { flex-grow: 1; display: flex; flex-direction: column; height: 100%; background: var(--bg-color); }
         header { padding: 20px 30px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; }
-        .user-badge { background: var(--sidebar-bg); padding: 8px 16px; border-radius: 20px; font-size: 14px; border: 1px solid var(--border-color); }
+        .user-badge { background: var(--sidebar-bg); padding: 8px 16px; border-radius: 20px; font-size: 14px; border: 1px solid var(--border-color); display: flex; align-items: center; gap: 8px; }
 
         .content-area { flex-grow: 1; padding: 30px; overflow-y: auto; display: none; }
         .content-area.active { display: flex; flex-direction: column; }
@@ -168,6 +168,8 @@ HTML_TEMPLATE = """
         .send-btn { padding: 0 25px; height: 45px; background: var(--accent-color); color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; transition: 0.3s; display: flex; align-items: center; gap: 8px; }
         .send-btn:hover { background: var(--accent-hover); }
 
+        #install-btn { background: linear-gradient(135deg, #10b981, #059669); display: none; }
+
         #camera-modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 2000; justify-content: center; align-items: center; flex-direction: column; }
         #camera-modal video { width: 100%; max-width: 500px; border-radius: 12px; border: 2px solid var(--border-color); }
         .camera-actions { margin-top: 15px; display: flex; gap: 15px; }
@@ -185,7 +187,10 @@ HTML_TEMPLATE = """
 
     <div id="login-container">
         <div class="login-card">
-            <h2>🔐 ورود به سامانه هوش مصنوعی</h2>
+            <div style="display: flex; justify-content: center; margin-bottom: 15px;">
+                <div class="logo-icon" style="width: 60px; height: 60px; font-size: 30px;"><i class="fa-solid fa-brain"></i></div>
+            </div>
+            <h2>ورود به هوش مصنوعی آرین</h2>
             <p style="color: var(--text-muted); margin-bottom: 20px; font-size: 14px;">نام و شماره تلفن خود را وارد کنید.</p>
             <input type="text" id="name-input" placeholder="نام و نام خانوادگی">
             <input type="text" id="phone-input" placeholder="شماره تلفن (مثلا 09123456789)">
@@ -202,23 +207,30 @@ HTML_TEMPLATE = """
     </div>
 
     <aside id="sidebar" class="hidden">
-        <div class="brand"><i class="fa-solid fa-brain"></i> هوش مصنوعی آرین</div>
+        <div class="brand">
+            <div class="logo-icon"><i class="fa-solid fa-brain"></i></div>
+            <span>هوش مصنوعی آرین</span>
+        </div>
         <ul class="menu-list">
             <li class="menu-item active" onclick="switchTab('chat', this)"><i class="fa-solid fa-comments"></i> چت هوشمند با حافظه</li>
             <li class="menu-item" onclick="switchTab('image', this)"><i class="fa-solid fa-image"></i> استودیوی رندر تصویر</li>
+            <li class="menu-item" id="install-btn" onclick="installApp()"><i class="fa-solid fa-download"></i> نصب اپلیکیشن</li>
             <li class="menu-item" onclick="location.reload()"><i class="fa-solid fa-right-from-bracket"></i> خروج از حساب</li>
         </ul>
     </aside>
 
     <main id="main-app" class="hidden">
         <header>
-            <h3 id="current-title">چت هوشمند و تحلیل</h3>
-            <div class="user-badge"><i class="fa-solid fa-user-circle"></i> <span id="display-name">کاربر</span></div>
+            <div style="display: flex; align-items: center; gap: 15px;">
+                <div class="logo-icon" style="width: 32px; height: 32px; font-size: 16px;"><i class="fa-solid fa-brain"></i></div>
+                <h3 id="current-title">چت هوشمند و تحلیل</h3>
+            </div>
+            <div class="user-badge"><i class="fa-solid fa-user-circle" style="color: var(--accent-color);"></i> <span id="display-name">کاربر</span></div>
         </header>
 
         <div id="chat-tab" class="content-area active">
             <div class="chat-box" id="chat-box">
-                <div class="msg bot-msg">سلام! سیستم چرخش خودکار بین ۶ کلید (روی مدل 3-flash-preview) فعال است.</div>
+                <div class="msg bot-msg">سلام! سیستم چرخش خودکار بین ۶ کلید فعال است. چطور کمکتان کنم؟</div>
             </div>
             
             <div class="chat-input-wrapper">
@@ -254,6 +266,27 @@ HTML_TEMPLATE = """
         let currentUserName = "";
         let selectedBase64Image = null;
         let mediaStream = null;
+        let deferredPrompt = null;
+
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredPrompt = e;
+            document.getElementById('install-btn').style.display = 'flex';
+        });
+
+        function installApp() {
+            if (deferredPrompt) {
+                deferredPrompt.prompt();
+                deferredPrompt.userChoice.then((choiceResult) => {
+                    if (choiceResult.outcome === 'accepted') {
+                        document.getElementById('install-btn').style.display = 'none';
+                    }
+                    deferredPrompt = null;
+                });
+            } else {
+                alert("برنامه قبلاً نصب شده است یا مرورگر شما از نصب مستقیم پشتیبانی نمی‌کند. می‌توانید از منوی مرورگر گزینه Add to Home screen را بزنید.");
+            }
+        }
 
         function loginUser() {
             let name = document.getElementById("name-input").value;
@@ -491,7 +524,6 @@ def chat():
         if not message and pil_image:
             message = "این تصویر را تحلیل کن و توضیح بده:"
             
-        # ارسال به مدل 3-flash-preview با چرخش بین ۶ کلید
         reply = get_gemini_model_and_chat(gemini_history, message, pil_image)
         
         if not reply:
