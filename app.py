@@ -11,23 +11,22 @@ import base64
 
 app = Flask(__name__)
 
-# مدیریت هوشمند ۵ کلید جمنای به صورت چرخشی
+# مدیریت دقیق ۶ کلید جمنای به صورت چرخشی روی مدل 3-flash-preview
 ENV_KEYS = os.environ.get("GEMINI_API_KEY", "")
 API_KEYS_LIST = [k.strip() for k in ENV_KEYS.split(",") if k.strip()]
 if not API_KEYS_LIST:
     API_KEYS_LIST = [""]
 
-MODELS_LIST = ['gemini-2.5-flash', 'gemini-3-flash-preview']
 global_key_index = 0
 
 def get_gemini_model_and_chat(gemini_history, message, image_obj=None):
     global global_key_index
-    total_keys = len(API_KEYS_LIST)
+    total_keys = len(API_KEYS_LIST) if len(API_KEYS_LIST) > 0 else 1
     
-    for attempt in range(total_keys * len(MODELS_LIST)):
+    # تلاش چرخشی میان کلیدها
+    for attempt in range(total_keys):
         current_index = global_key_index % total_keys
         current_key = API_KEYS_LIST[current_index]
-        current_model_name = MODELS_LIST[(attempt // total_keys) % len(MODELS_LIST)]
         
         try:
             if current_key:
@@ -35,7 +34,7 @@ def get_gemini_model_and_chat(gemini_history, message, image_obj=None):
             else:
                 genai.configure()
                 
-            model = genai.GenerativeModel(current_model_name)
+            model = genai.GenerativeModel('gemini-3-flash-preview')
             chat_session = model.start_chat(history=gemini_history)
             
             if image_obj:
@@ -44,14 +43,14 @@ def get_gemini_model_and_chat(gemini_history, message, image_obj=None):
                 response = chat_session.send_message(message)
             
             if response and response.text:
-                # ثبت شماره کلید استفاده شده برای نمایش به شما
                 used_key_num = current_index + 1
-                reply_text = response.text + f"\n\n<small style='color: #6366f1; opacity: 0.8;'>⚙️ [ارسال شده با کلید شماره {used_key_num}]</small>"
+                reply_text = response.text + f"\n\n<small style='color: #6366f1; opacity: 0.8;'>⚙️ [ارسال شده با کلید شماره {used_key_num} از ۶]</small>"
                 
-                # جابجایی به کلید بعدی برای درخواست بعدی
+                # جابجایی به کلید بعدی برای پیام بعدی
                 global_key_index = (global_key_index + 1) % total_keys
                 return reply_text
         except Exception as e:
+            # در صورت خطا در کلید فعلی، فوراً به کلید بعدی می‌رویم
             global_key_index = (global_key_index + 1) % total_keys
             continue
             
@@ -219,7 +218,7 @@ HTML_TEMPLATE = """
 
         <div id="chat-tab" class="content-area active">
             <div class="chat-box" id="chat-box">
-                <div class="msg bot-msg">سلام! سیستم چرخش خودکار ۵ کلید فعال است و شماره کلید مصرفی را زیر هر پیام می‌بینید.</div>
+                <div class="msg bot-msg">سلام! سیستم چرخش خودکار بین ۶ کلید (روی مدل 3-flash-preview) فعال است.</div>
             </div>
             
             <div class="chat-input-wrapper">
@@ -480,7 +479,6 @@ def chat():
         gemini_history = []
         for r in rows:
             g_role = "user" if r[0] == "user" else "model"
-            # حذف تگ نمایش کلید از تاریخچه موقع ارسال به مدل
             clean_content = r[1].split("<small")[0]
             gemini_history.append({"role": g_role, "parts": [clean_content]})
             
@@ -493,10 +491,11 @@ def chat():
         if not message and pil_image:
             message = "این تصویر را تحلیل کن و توضیح بده:"
             
+        # ارسال به مدل 3-flash-preview با چرخش بین ۶ کلید
         reply = get_gemini_model_and_chat(gemini_history, message, pil_image)
         
         if not reply:
-            reply = "⚠️ تمامی سهمیه‌های کلیدها به اتمام رسیده است."
+            reply = "⚠️ تمامی سهمیه‌های کلیدهای ۶گانه به اتمام رسیده است."
         
         cursor.execute("INSERT INTO chat_history (phone, role, content, timestamp) VALUES (?, 'user', ?, ?)", (phone, message, str(datetime.datetime.now())))
         cursor.execute("INSERT INTO chat_history (phone, role, content, timestamp) VALUES (?, 'assistant', ?, ?)", (phone, reply, str(datetime.datetime.now())))
