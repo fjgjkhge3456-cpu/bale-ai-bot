@@ -82,22 +82,22 @@ def init_db():
 
 init_db()
 
-# مانیفست اختصاصی با قابلیت نصب PWA
+# مانیفست اختصاصی با لوگوی فوق‌العاده حرفه‌ای
 MANIFEST_JSON = {
     "name": "هوش مصنوعی پیشرفته آرین",
     "short_name": "آرین چت",
     "start_url": "/",
     "display": "standalone",
     "background_color": "#0f172a",
-    "theme_color": "#10b981",
+    "theme_color": "#6366f1",
     "icons": [
         {
-            "src": "https://img.icons8.com/fluency/192/google-gemini.png",
+            "src": "https://img.icons8.com/fluency/192/chatgpt.png",
             "sizes": "192x192",
             "type": "image/png"
         },
         {
-            "src": "https://img.icons8.com/fluency/512/google-gemini.png",
+            "src": "https://img.icons8.com/fluency/512/chatgpt.png",
             "sizes": "512x512",
             "type": "image/png"
         }
@@ -120,7 +120,7 @@ def service_worker():
     """
     return app.response_class(sw_code, mimetype='application/javascript')
 
-# قالب HTML با لوگوی سبزرنگ اصلی و افکت دایره‌ای جمنای دور آن
+# قالب HTML با لوگوی اختصاصی مینیمال و نئونی
 HTML_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -129,16 +129,16 @@ HTML_TEMPLATE = """
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>هوش مصنوعی پیشرفته آرین</title>
     <link rel="manifest" href="/manifest.json">
-    <meta name="theme-color" content="#10b981">
-    <link rel="icon" type="image/png" href="https://img.icons8.com/fluency/96/google-gemini.png">
+    <meta name="theme-color" content="#6366f1">
+    <link rel="icon" type="image/png" href="https://img.icons8.com/fluency/96/chatgpt.png">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <style>
         :root {
             --bg-color: #0f172a;
             --sidebar-bg: #1e293b;
             --card-bg: #1e293b;
-            --accent-color: #10b981;
-            --accent-hover: #059669;
+            --accent-color: #6366f1;
+            --accent-hover: #4f46e5;
             --text-main: #f8fafc;
             --text-muted: #94a3b8;
             --border-color: #334155;
@@ -159,7 +159,7 @@ HTML_TEMPLATE = """
             width: 100%; padding: 14px; margin: 12px 0; background: #0f172a; border: 1px solid var(--border-color);
             border-radius: 8px; color: white; font-size: 15px; outline: none; transition: 0.3s;
         }
-        .login-card input:focus { border-color: var(--accent-color); box-shadow: 0 0 8px rgba(16, 185, 129, 0.3); }
+        .login-card input:focus { border-color: var(--accent-color); box-shadow: 0 0 8px rgba(99, 102, 241, 0.3); }
         .login-card button {
             width: 100%; padding: 14px; background: var(--accent-color); color: white; border: none;
             border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; margin-top: 15px; transition: 0.3s;
@@ -172,12 +172,16 @@ HTML_TEMPLATE = """
         }
         .brand { font-size: 18px; font-weight: bold; color: var(--text-main); margin-bottom: 25px; display: flex; align-items: center; gap: 12px; }
         
-        /* طراحی لوگوی اصلی سبز رنگ با حلقه و المان دور آن (الهام گرفته از جمنای) */
-        .custom-logo {
-            width: 44px; height: 44px; background: #10b981;
+        /* طراحی لوگوی اختصاصی و یکتای آرین (مشابه پلتفرم‌های برتر AI) */
+        .unique-logo {
+            width: 44px; height: 44px; background: linear-gradient(135deg, #6366f1, #10b981);
             border-radius: 12px; display: flex; align-items: center; justify-content: center;
-            box-shadow: 0 0 15px rgba(16, 185, 129, 0.6); border: 2px dashed #6366f1;
+            box-shadow: 0 4px 20px rgba(99, 102, 241, 0.5); border: 1px solid rgba(255,255,255,0.25);
             color: white; font-size: 20px; position: relative;
+        }
+        .unique-logo::after {
+            content: ''; position: absolute; top: -3px; right: -3px; width: 10px; height: 10px;
+            background: #10b981; border-radius: 50%; box-shadow: 0 0 8px #10b981;
         }
 
         .menu-list { list-style: none; display: flex; flex-direction: column; gap: 10px; flex-grow: 1; }
@@ -236,7 +240,7 @@ HTML_TEMPLATE = """
     <div id="login-container">
         <div class="login-card">
             <div style="display: flex; justify-content: center; margin-bottom: 15px;">
-                <div class="custom-logo" style="width: 70px; height: 70px; font-size: 32px;"><i class="fa-solid fa-brain"></i></div>
+                <div class="unique-logo" style="width: 70px; height: 70px; font-size: 32px;"><i class="fa-solid fa-brain"></i></div>
             </div>
             <h2>ورود به هوش مصنوعی آرین</h2>
             <p style="color: var(--text-muted); margin-bottom: 20px; font-size: 14px;">نام و شماره تلفن خود را وارد کنید.</p>
@@ -256,7 +260,7 @@ HTML_TEMPLATE = """
 
     <aside id="sidebar" class="hidden">
         <div class="brand">
-            <div class="custom-logo"><i class="fa-solid fa-brain"></i></div>
+            <div class="unique-logo"><i class="fa-solid fa-brain"></i></div>
             <span>هوش مصنوعی آرین</span>
         </div>
         <ul class="menu-list">
@@ -270,7 +274,7 @@ HTML_TEMPLATE = """
     <main id="main-app" class="hidden">
         <header>
             <div style="display: flex; align-items: center; gap: 15px;">
-                <div class="custom-logo" style="width: 38px; height: 38px; font-size: 16px;"><i class="fa-solid fa-brain"></i></div>
+                <div class="unique-logo" style="width: 38px; height: 38px; font-size: 16px;"><i class="fa-solid fa-brain"></i></div>
                 <h3 id="current-title">چت هوشمند و تحلیل</h3>
             </div>
             <div class="user-badge"><i class="fa-solid fa-user-circle" style="color: var(--accent-color);"></i> <span id="display-name">کاربر</span></div>
