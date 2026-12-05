@@ -1,4 +1,4 @@
-from flask import Flask, render_template_string, request, jsonify
+from flask import Flask, render_template_string, request, jsonify, send_from_directory
 import sqlite3
 import datetime
 import os
@@ -79,7 +79,45 @@ def init_db():
 
 init_db()
 
-# قالب HTML همراه با لوگوی حرفه‌ای، قابلیت نصب (PWA) و چرخش دقیق کلیدها
+# مانیفست استاندارد برای قابلیت نصب برنامه (PWA)
+MANIFEST_JSON = {
+    "name": "هوش مصنوعی آرین",
+    "short_name": "آرین چت",
+    "start_url": "/",
+    "display": "standalone",
+    "background_color": "#0f172a",
+    "theme_color": "#6366f1",
+    "icons": [
+        {
+            "src": "https://img.icons8.com/fluency/192/brain.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "https://img.icons8.com/fluency/512/brain.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        }
+    ]
+}
+
+@app.route("/manifest.json")
+def manifest():
+    return jsonify(MANIFEST_JSON)
+
+@app.route("/sw.js")
+def service_worker():
+    sw_code = """
+    self.addEventListener('install', (e) => {
+        console.log('Service Worker Installed');
+    });
+    self.addEventListener('fetch', (e) => {
+        e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
+    });
+    """
+    return app.response_class(sw_code, mimetype='application/javascript')
+
+# قالب HTML کامل همراه با لوگوی حرفه‌ای و دکمه نصب فعال
 HTML_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -87,6 +125,9 @@ HTML_TEMPLATE = """
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>هوش مصنوعی پیشرفته آرین</title>
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#6366f1">
+    <link rel="icon" type="image/png" href="https://img.icons8.com/fluency/96/brain.png">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <style>
         :root {
@@ -127,11 +168,7 @@ HTML_TEMPLATE = """
             display: flex; flex-direction: column; padding: 20px;
         }
         .brand { font-size: 18px; font-weight: bold; color: var(--text-main); margin-bottom: 25px; display: flex; align-items: center; gap: 12px; }
-        .logo-icon {
-            width: 40px; height: 40px; background: linear-gradient(135deg, #6366f1, #a855f7);
-            border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px; color: white;
-            box-shadow: 0 4px 12px rgba(99, 102, 241, 0.4);
-        }
+        .logo-img { width: 40px; height: 40px; border-radius: 10px; object-fit: cover; box-shadow: 0 4px 12px rgba(99, 102, 241, 0.4); }
         .menu-list { list-style: none; display: flex; flex-direction: column; gap: 10px; flex-grow: 1; }
         .menu-item {
             padding: 12px 15px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 12px;
@@ -168,7 +205,7 @@ HTML_TEMPLATE = """
         .send-btn { padding: 0 25px; height: 45px; background: var(--accent-color); color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; transition: 0.3s; display: flex; align-items: center; gap: 8px; }
         .send-btn:hover { background: var(--accent-hover); }
 
-        #install-btn { background: linear-gradient(135deg, #10b981, #059669); display: none; }
+        #install-btn { background: linear-gradient(135deg, #10b981, #059669); }
 
         #camera-modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 2000; justify-content: center; align-items: center; flex-direction: column; }
         #camera-modal video { width: 100%; max-width: 500px; border-radius: 12px; border: 2px solid var(--border-color); }
@@ -188,7 +225,7 @@ HTML_TEMPLATE = """
     <div id="login-container">
         <div class="login-card">
             <div style="display: flex; justify-content: center; margin-bottom: 15px;">
-                <div class="logo-icon" style="width: 60px; height: 60px; font-size: 30px;"><i class="fa-solid fa-brain"></i></div>
+                <img src="https://img.icons8.com/fluency/96/brain.png" class="logo-img" style="width: 70px; height: 70px;">
             </div>
             <h2>ورود به هوش مصنوعی آرین</h2>
             <p style="color: var(--text-muted); margin-bottom: 20px; font-size: 14px;">نام و شماره تلفن خود را وارد کنید.</p>
@@ -208,7 +245,7 @@ HTML_TEMPLATE = """
 
     <aside id="sidebar" class="hidden">
         <div class="brand">
-            <div class="logo-icon"><i class="fa-solid fa-brain"></i></div>
+            <img src="https://img.icons8.com/fluency/96/brain.png" class="logo-img">
             <span>هوش مصنوعی آرین</span>
         </div>
         <ul class="menu-list">
@@ -222,7 +259,7 @@ HTML_TEMPLATE = """
     <main id="main-app" class="hidden">
         <header>
             <div style="display: flex; align-items: center; gap: 15px;">
-                <div class="logo-icon" style="width: 32px; height: 32px; font-size: 16px;"><i class="fa-solid fa-brain"></i></div>
+                <img src="https://img.icons8.com/fluency/96/brain.png" class="logo-img" style="width: 35px; height: 35px;">
                 <h3 id="current-title">چت هوشمند و تحلیل</h3>
             </div>
             <div class="user-badge"><i class="fa-solid fa-user-circle" style="color: var(--accent-color);"></i> <span id="display-name">کاربر</span></div>
@@ -268,6 +305,12 @@ HTML_TEMPLATE = """
         let mediaStream = null;
         let deferredPrompt = null;
 
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('/sw.js').then(() => {
+                console.log('Service Worker Registered');
+            });
+        }
+
         window.addEventListener('beforeinstallprompt', (e) => {
             e.preventDefault();
             deferredPrompt = e;
@@ -284,7 +327,7 @@ HTML_TEMPLATE = """
                     deferredPrompt = null;
                 });
             } else {
-                alert("برنامه قبلاً نصب شده است یا مرورگر شما از نصب مستقیم پشتیبانی نمی‌کند. می‌توانید از منوی مرورگر گزینه Add to Home screen را بزنید.");
+                alert("برای نصب برنامه، از منوی مرورگر خود (سه نقطه بالا) گزینه Install App یا Add to Home screen را انتخاب کنید.");
             }
         }
 
