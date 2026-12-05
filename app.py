@@ -82,7 +82,7 @@ def init_db():
 
 init_db()
 
-# مانیفست اختصاصی با قابلیت نصب پویای PWA
+# مانیفست اختصاصی با قابلیت نصب PWA
 MANIFEST_JSON = {
     "name": "هوش مصنوعی پیشرفته آرین",
     "short_name": "آرین چت",
@@ -120,7 +120,7 @@ def service_worker():
     """
     return app.response_class(sw_code, mimetype='application/javascript')
 
-# قالب HTML با طراحی لوگوی ترکیبی و رابط کاربری مدرن
+# قالب HTML با لوگوی سبزرنگ اصلی و افکت دایره‌ای جمنای دور آن
 HTML_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -172,15 +172,12 @@ HTML_TEMPLATE = """
         }
         .brand { font-size: 18px; font-weight: bold; color: var(--text-main); margin-bottom: 25px; display: flex; align-items: center; gap: 12px; }
         
+        /* طراحی لوگوی اصلی سبز رنگ با حلقه و المان دور آن (الهام گرفته از جمنای) */
         .custom-logo {
-            width: 44px; height: 44px; background: linear-gradient(135deg, #ef4444, #dc2626);
-            border-radius: 14px; display: flex; align-items: center; justify-content: center;
-            box-shadow: 0 4px 15px rgba(239, 68, 68, 0.4); border: 2px solid #10b981;
-            color: #10b981; font-size: 20px; position: relative;
-        }
-        .custom-logo i {
-            background: #10b981; color: white; border-radius: 50%; padding: 6px; font-size: 14px;
-            box-shadow: 0 2px 8px rgba(16, 185, 129, 0.5);
+            width: 44px; height: 44px; background: #10b981;
+            border-radius: 12px; display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 0 15px rgba(16, 185, 129, 0.6); border: 2px dashed #6366f1;
+            color: white; font-size: 20px; position: relative;
         }
 
         .menu-list { list-style: none; display: flex; flex-direction: column; gap: 10px; flex-grow: 1; }
@@ -239,7 +236,7 @@ HTML_TEMPLATE = """
     <div id="login-container">
         <div class="login-card">
             <div style="display: flex; justify-content: center; margin-bottom: 15px;">
-                <div class="custom-logo" style="width: 70px; height: 70px; font-size: 32px;"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+                <div class="custom-logo" style="width: 70px; height: 70px; font-size: 32px;"><i class="fa-solid fa-brain"></i></div>
             </div>
             <h2>ورود به هوش مصنوعی آرین</h2>
             <p style="color: var(--text-muted); margin-bottom: 20px; font-size: 14px;">نام و شماره تلفن خود را وارد کنید.</p>
@@ -259,7 +256,7 @@ HTML_TEMPLATE = """
 
     <aside id="sidebar" class="hidden">
         <div class="brand">
-            <div class="custom-logo"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+            <div class="custom-logo"><i class="fa-solid fa-brain"></i></div>
             <span>هوش مصنوعی آرین</span>
         </div>
         <ul class="menu-list">
@@ -273,7 +270,7 @@ HTML_TEMPLATE = """
     <main id="main-app" class="hidden">
         <header>
             <div style="display: flex; align-items: center; gap: 15px;">
-                <div class="custom-logo" style="width: 38px; height: 38px; font-size: 16px;"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+                <div class="custom-logo" style="width: 38px; height: 38px; font-size: 16px;"><i class="fa-solid fa-brain"></i></div>
                 <h3 id="current-title">چت هوشمند و تحلیل</h3>
             </div>
             <div class="user-badge"><i class="fa-solid fa-user-circle" style="color: var(--accent-color);"></i> <span id="display-name">کاربر</span></div>
