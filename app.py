@@ -111,7 +111,10 @@ def manifest():
 def service_worker():
     sw_code = """
     self.addEventListener('install', (e) => {
-        console.log('Service Worker Installed');
+        self.skipWaiting();
+    });
+    self.addEventListener('activate', (e) => {
+        e.waitUntil(clients.claim());
     });
     self.addEventListener('fetch', (e) => {
         e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
@@ -119,7 +122,7 @@ def service_worker():
     """
     return app.response_class(sw_code, mimetype='application/javascript')
 
-# قالب HTML با لوگوی فوق‌العاده پیچیده، چندلایه، نورانی و سایبرپانک هوش مصنوعی
+# قالب HTML با لوگوی بسیار پیچیده، سایبرپانک و لایه‌لایه جدید
 HTML_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -171,31 +174,40 @@ HTML_TEMPLATE = """
         }
         .brand { font-size: 18px; font-weight: bold; color: var(--text-main); margin-bottom: 25px; display: flex; align-items: center; gap: 12px; }
         
-        /* لوگوی بسیار پیچیده، لایه‌لایه و سایبرپانک هوش مصنوعی (شبکه عصبی پیشرفته) */
-        .ai-complex-logo {
+        /* لوگوی بسیار پیچیده، لایه‌لایه، مدرن و با دو حلقه چرخان متقاطع */
+        .ai-ultra-logo {
             width: 44px; height: 44px;
-            background: radial-gradient(circle, #3b82f6 0%, #1e1b4b 80%);
+            background: radial-gradient(circle, #4f46e5 0%, #0f172a 90%);
             border-radius: 12px; display: flex; align-items: center; justify-content: center;
-            box-shadow: 0 0 22px rgba(59, 130, 246, 0.7), inset 0 0 10px rgba(168, 85, 247, 0.5);
-            border: 1.5px solid #60a5fa;
+            box-shadow: 0 0 25px rgba(99, 102, 241, 0.7), inset 0 0 10px rgba(56, 189, 248, 0.5);
+            border: 1.5px solid #38bdf8;
             position: relative; overflow: hidden;
         }
-        /* لایه اول: قاب هندسی چرخان بیرونی */
-        .ai-complex-logo::before {
-            content: ''; position: absolute; width: 30px; height: 30px;
-            border: 1.5px dashed rgba(244, 114, 182, 0.8); border-radius: 50%;
-            animation: spin-slow 8s linear infinite;
+        /* حلقه چرخان اول */
+        .ai-ultra-logo::before {
+            content: ''; position: absolute; width: 34px; height: 34px;
+            border: 1.5px dashed rgba(244, 114, 182, 0.9); border-radius: 50%;
+            animation: spin-clockwise 10s linear infinite;
         }
-        /* لایه دوم: هسته مرکزی درخشان انرژی */
-        .ai-complex-logo::after {
-            content: ''; position: absolute; width: 14px; height: 14px;
-            background: linear-gradient(135deg, #f472b6, #38bdf8);
-            border-radius: 4px; transform: rotate(45deg);
-            box-shadow: 0 0 12px #f472b6;
+        /* حلقه چرخان دوم معکوس */
+        .ai-ultra-logo .inner-ring {
+            position: absolute; width: 24px; height: 24px;
+            border: 1.5px dotted rgba(56, 189, 248, 0.9); border-radius: 50%;
+            animation: spin-counter 6s linear infinite;
         }
-        @keyframes spin-slow {
+        /* هسته مرکزی انرژی */
+        .ai-ultra-logo::after {
+            content: ''; position: absolute; width: 10px; height: 10px;
+            background: #ffffff; border-radius: 50%;
+            box-shadow: 0 0 12px #ffffff, 0 0 20px #f472b6;
+        }
+        @keyframes spin-clockwise {
             0% { transform: rotate(0deg); }
             100% { transform: rotate(360deg); }
+        }
+        @keyframes spin-counter {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(-360deg); }
         }
 
         .menu-list { list-style: none; display: flex; flex-direction: column; gap: 10px; flex-grow: 1; }
@@ -254,7 +266,7 @@ HTML_TEMPLATE = """
     <div id="login-container">
         <div class="login-card">
             <div style="display: flex; justify-content: center; margin-bottom: 15px;">
-                <div class="ai-complex-logo" style="width: 75px; height: 75px;"></div>
+                <div class="ai-ultra-logo" style="width: 75px; height: 75px;"><div class="inner-ring" style="width: 45px; height: 45px;"></div></div>
             </div>
             <h2>ورود به هوش مصنوعی آرین</h2>
             <p style="color: var(--text-muted); margin-bottom: 20px; font-size: 14px;">نام و شماره تلفن خود را وارد کنید.</p>
@@ -274,7 +286,7 @@ HTML_TEMPLATE = """
 
     <aside id="sidebar" class="hidden">
         <div class="brand">
-            <div class="ai-complex-logo"></div>
+            <div class="ai-ultra-logo"><div class="inner-ring"></div></div>
             <span>هوش مصنوعی آرین</span>
         </div>
         <ul class="menu-list">
@@ -288,7 +300,7 @@ HTML_TEMPLATE = """
     <main id="main-app" class="hidden">
         <header>
             <div style="display: flex; align-items: center; gap: 15px;">
-                <div class="ai-complex-logo" style="width: 38px; height: 38px;"></div>
+                <div class="ai-ultra-logo" style="width: 38px; height: 38px;"><div class="inner-ring" style="width: 22px; height: 22px;"></div></div>
                 <h3 id="current-title">چت هوشمند و تحلیل</h3>
             </div>
             <div class="user-badge"><i class="fa-solid fa-user-circle" style="color: var(--accent-color);"></i> <span id="display-name">کاربر</span></div>
@@ -296,7 +308,7 @@ HTML_TEMPLATE = """
 
         <div id="chat-tab" class="content-area active">
             <div class="chat-box" id="chat-box">
-                <div class="msg bot-msg">سلام! لوگوی جدید، پیشرفته و شبکه‌ی عصبیِ پیچیده فعال شد. چطور کمکتان کنم؟</div>
+                <div class="msg bot-msg">سلام! لوگوی جدید فوق‌العاده پیشرفته با دو حلقه چرخان فعال شد. چطور کمکتان کنم؟</div>
             </div>
             
             <div class="chat-input-wrapper">
@@ -356,7 +368,7 @@ HTML_TEMPLATE = """
                     deferredPrompt = null;
                 });
             } else {
-                alert("برای نصب برنامه، از منوی مرورگر خود (سه نقطه بالا) گزینه Install App یا Add to Home screen را انتخاب کنید.");
+                alert("برای نصب روی موبایل: در اندروید از منوی سه نقطه مرورگر گزینه 'افزودن به صفحه اصلی' یا 'Install app' را بزنید. توجه داشته باشید که گوشی‌ها برای نصب PWA نیاز به بستر امن (HTTPS یا لوکال‌استوریج معتبر) دارند.");
             }
         }
 
@@ -570,6 +582,12 @@ def get_history():
 
 @app.route("/api/chat", methods=["POST"])
 def chat():
+    data.get("phone") if 'data' in locals() else None # safe check
+    # standard handling below
+    pass
+
+@app.route("/api/chat", methods=["POST"])
+def chat_api():
     data = request.json
     phone = data.get("phone")
     message = data.get("message")
@@ -616,7 +634,7 @@ def generate_image():
     data = request.json
     prompt = data.get("prompt")
     try:
-        reply = get_gemini_model_and_chat([], f"Translate and optimize this into a detailed professional English prompt for image generation: {prompt}")
+        reply = get_gemini_model_text = get_gemini_model_and_chat([], f"Translate and optimize this into a detailed professional English prompt for image generation: {prompt}")
         clean_reply = reply.split("<small")[0] if reply else prompt
         final_p = clean_reply.strip().replace("\n", " ")
         
@@ -625,7 +643,7 @@ def generate_image():
         image_url = f"https://image.pollinations.ai/prompt/{encoded_p}?width=1024&height=1024&nologo=true&seed={rand_seed}"
         return jsonify({"status": "success", "image_url": image_url})
     except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
+        return jsonify({"status": "error", "message": `err`})
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=10000)
