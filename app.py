@@ -11,10 +11,9 @@ import base64
 
 app = Flask(__name__)
 
-# مدیریت فوق‌العاده ایمن و پیشرفته ۶ کلید جمنای
+# مدیریت هوشمند و خطایاب ۶ کلید جمنای به صورت چرخشی
 def get_api_keys():
     env_keys = os.environ.get("GEMINI_API_KEY", "")
-    # پاکسازی کامل کلیدها از هرگونه فاصله، اینتر یا کاراکتر اضافی
     keys = [k.strip() for k in env_keys.replace("\n", ",").split(",") if k.strip()]
     if not keys:
         keys = [""]
@@ -83,22 +82,22 @@ def init_db():
 
 init_db()
 
-# مانیفست اختصاصی با آیکون فوق‌العاده شیک و مدرن
+# مانیفست اختصاصی با لوگوی ترکیبی جدید
 MANIFEST_JSON = {
     "name": "هوش مصنوعی پیشرفته آرین",
     "short_name": "آرین چت",
     "start_url": "/",
     "display": "standalone",
     "background_color": "#0f172a",
-    "theme_color": "#6366f1",
+    "theme_color": "#10b981",
     "icons": [
         {
-            "src": "https://img.icons8.com/color/192/chatgpt.png",
+            "src": "https://img.icons8.com/fluency/192/google-gemini.png",
             "sizes": "192x192",
             "type": "image/png"
         },
         {
-            "src": "https://img.icons8.com/color/512/chatgpt.png",
+            "src": "https://img.icons8.com/fluency/512/google-gemini.png",
             "sizes": "512x512",
             "type": "image/png"
         }
@@ -121,7 +120,7 @@ def service_worker():
     """
     return app.response_class(sw_code, mimetype='application/javascript')
 
-# قالب HTML با لوگوی جدید، شیک و منحصربه‌فرد
+# قالب HTML با لوگوی ترکیبی سبز و قرمز (داخل در داخل)
 HTML_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -130,16 +129,16 @@ HTML_TEMPLATE = """
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>هوش مصنوعی پیشرفته آرین</title>
     <link rel="manifest" href="/manifest.json">
-    <meta name="theme-color" content="#6366f1">
-    <link rel="icon" type="image/png" href="https://img.icons8.com/color/96/chatgpt.png">
+    <meta name="theme-color" content="#10b981">
+    <link rel="icon" type="image/png" href="https://img.icons8.com/fluency/96/google-gemini.png">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <style>
         :root {
             --bg-color: #0f172a;
             --sidebar-bg: #1e293b;
             --card-bg: #1e293b;
-            --accent-color: #6366f1;
-            --accent-hover: #4f46e5;
+            --accent-color: #10b981;
+            --accent-hover: #059669;
             --text-main: #f8fafc;
             --text-muted: #94a3b8;
             --border-color: #334155;
@@ -160,7 +159,7 @@ HTML_TEMPLATE = """
             width: 100%; padding: 14px; margin: 12px 0; background: #0f172a; border: 1px solid var(--border-color);
             border-radius: 8px; color: white; font-size: 15px; outline: none; transition: 0.3s;
         }
-        .login-card input:focus { border-color: var(--accent-color); box-shadow: 0 0 8px rgba(99, 102, 241, 0.3); }
+        .login-card input:focus { border-color: var(--accent-color); box-shadow: 0 0 8px rgba(16, 185, 129, 0.3); }
         .login-card button {
             width: 100%; padding: 14px; background: var(--accent-color); color: white; border: none;
             border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; margin-top: 15px; transition: 0.3s;
@@ -173,12 +172,16 @@ HTML_TEMPLATE = """
         }
         .brand { font-size: 18px; font-weight: bold; color: var(--text-main); margin-bottom: 25px; display: flex; align-items: center; gap: 12px; }
         
-        /* استایل لوگوی اختصاصی */
-        .app-logo {
-            width: 42px; height: 42px; background: linear-gradient(135deg, #10b981, #6366f1);
-            border-radius: 12px; display: flex; align-items: center; justify-content: center;
-            box-shadow: 0 4px 15px rgba(16, 185, 129, 0.4); border: 1px solid rgba(255,255,255,0.2);
-            color: white; font-size: 22px;
+        /* طراحی لوگوی ترکیبی جدید (پایه قرمز، لایه سبز و المان جمنای داخل آن) */
+        .custom-logo {
+            width: 44px; height: 44px; background: linear-gradient(135deg, #ef4444, #dc2626);
+            border-radius: 14px; display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 4px 15px rgba(239, 68, 68, 0.4); border: 2px solid #10b981;
+            color: #10b981; font-size: 20px; position: relative;
+        }
+        .custom-logo i {
+            background: #10b981; color: white; border-radius: 50%; padding: 6px; font-size: 14px;
+            box-shadow: 0 2px 8px rgba(16, 185, 129, 0.5);
         }
 
         .menu-list { list-style: none; display: flex; flex-direction: column; gap: 10px; flex-grow: 1; }
@@ -237,7 +240,7 @@ HTML_TEMPLATE = """
     <div id="login-container">
         <div class="login-card">
             <div style="display: flex; justify-content: center; margin-bottom: 15px;">
-                <div class="app-logo" style="width: 65px; height: 65px; font-size: 32px;"><i class="fa-solid fa-atom"></i></div>
+                <div class="custom-logo" style="width: 70px; height: 70px; font-size: 32px;"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
             </div>
             <h2>ورود به هوش مصنوعی آرین</h2>
             <p style="color: var(--text-muted); margin-bottom: 20px; font-size: 14px;">نام و شماره تلفن خود را وارد کنید.</p>
@@ -257,7 +260,7 @@ HTML_TEMPLATE = """
 
     <aside id="sidebar" class="hidden">
         <div class="brand">
-            <div class="app-logo"><i class="fa-solid fa-atom"></i></div>
+            <div class="custom-logo"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
             <span>هوش مصنوعی آرین</span>
         </div>
         <ul class="menu-list">
@@ -271,7 +274,7 @@ HTML_TEMPLATE = """
     <main id="main-app" class="hidden">
         <header>
             <div style="display: flex; align-items: center; gap: 15px;">
-                <div class="app-logo" style="width: 36px; height: 36px; font-size: 18px;"><i class="fa-solid fa-atom"></i></div>
+                <div class="custom-logo" style="width: 38px; height: 38px; font-size: 16px;"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
                 <h3 id="current-title">چت هوشمند و تحلیل</h3>
             </div>
             <div class="user-badge"><i class="fa-solid fa-user-circle" style="color: var(--accent-color);"></i> <span id="display-name">کاربر</span></div>
@@ -279,7 +282,7 @@ HTML_TEMPLATE = """
 
         <div id="chat-tab" class="content-area active">
             <div class="chat-box" id="chat-box">
-                <div class="msg bot-msg">سلام! سیستم چرخش خودکار کلیدها فعال است. چطور کمکتان کنم؟</div>
+                <div class="msg bot-msg">سلام! سیستم چرخش خودکار کلیدها و لوگوی جدید فعال است. چطور کمکتان کنم؟</div>
             </div>
             
             <div class="chat-input-wrapper">
@@ -591,7 +594,7 @@ def chat():
         conn.close()
         
         return jsonify({"status": "success", "reply": reply})
-    except Exception as e:
+    exceptException as e:
         return jsonify({"status": "error", "message": str(e)})
 
 @app.route("/api/image", methods=["POST"])
