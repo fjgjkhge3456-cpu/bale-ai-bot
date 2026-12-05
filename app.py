@@ -119,7 +119,7 @@ def service_worker():
     """
     return app.response_class(sw_code, mimetype='application/javascript')
 
-# قالب HTML با لوگوی اختصاصی «آرین» (حرف A مدرن و استایلیش)
+# قالب HTML با لوگوی فوق‌العاده حرفه‌ای، شیشه‌ای و درخشان آرین
 HTML_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -171,13 +171,20 @@ HTML_TEMPLATE = """
         }
         .brand { font-size: 18px; font-weight: bold; color: var(--text-main); margin-bottom: 25px; display: flex; align-items: center; gap: 12px; }
         
-        /* لوگوی اختصاصی هوش مصنوعی آرین (نشان A خاص و منحصربه‌فرد) */
+        /* طراحی لوگوی اختصاصی و فوق‌پیشرفته آرین (A مدرن با افکت شیشه‌ای، گرادیانت نئونی و نقطه هوش مصنوعی) */
         .arian-logo {
-            width: 42px; height: 42px; background: linear-gradient(135deg, #6366f1, #3b82f6, #06b6d4);
-            border-radius: 12px; display: flex; align-items: center; justify-content: center;
-            box-shadow: 0 4px 18px rgba(99, 102, 241, 0.4); border: 1.5px solid rgba(255,255,255,0.3);
-            color: white; font-weight: 900; font-size: 22px; letter-spacing: -1px;
-            text-shadow: 0 2px 4px rgba(0,0,0,0.3);
+            width: 44px; height: 44px; 
+            background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 50%, #db2777 100%);
+            border-radius: 14px; display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 0 20px rgba(124, 58, 237, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.4); 
+            border: 1.5px solid rgba(255, 255, 255, 0.25);
+            color: white; font-weight: 900; font-size: 24px; letter-spacing: -1px;
+            position: relative; text-shadow: 0 2px 5px rgba(0,0,0,0.4);
+        }
+        .arian-logo::after {
+            content: ''; position: absolute; top: -3px; right: -3px; width: 11px; height: 11px;
+            background: #38bdf8; border-radius: 50%; box-shadow: 0 0 10px #38bdf8;
+            border: 2px solid #1e293b;
         }
 
         .menu-list { list-style: none; display: flex; flex-direction: column; gap: 10px; flex-grow: 1; }
@@ -236,7 +243,7 @@ HTML_TEMPLATE = """
     <div id="login-container">
         <div class="login-card">
             <div style="display: flex; justify-content: center; margin-bottom: 15px;">
-                <div class="arian-logo" style="width: 70px; height: 70px; font-size: 34px;">A</div>
+                <div class="arian-logo" style="width: 75px; height: 75px; font-size: 38px;">A</div>
             </div>
             <h2>ورود به هوش مصنوعی آرین</h2>
             <p style="color: var(--text-muted); margin-bottom: 20px; font-size: 14px;">نام و شماره تلفن خود را وارد کنید.</p>
@@ -278,7 +285,7 @@ HTML_TEMPLATE = """
 
         <div id="chat-tab" class="content-area active">
             <div class="chat-box" id="chat-box">
-                <div class="msg bot-msg">سلام! لوگوی اختصاصی و سیستم چرخش کلیدها فعال است. چطور کمکتان کنم؟</div>
+                <div class="msg bot-msg">سلام! لوگوی جدید و فوق‌العاده شیک آرین با موفقیت فعال شد. چطور کمکتان کنم؟</div>
             </div>
             
             <div class="chat-input-wrapper">
