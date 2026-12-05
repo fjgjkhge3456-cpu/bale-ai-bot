@@ -122,7 +122,7 @@ def service_worker():
     """
     return app.response_class(sw_code, mimetype='application/javascript')
 
-# قالب HTML با لوگوی بسیار پیچیده، سایبرپانک و لایه‌لایه جدید
+# قالب HTML با لوگوی فوق‌العاده پیچیده، سایبرپانک و لایه‌لایه جدید
 HTML_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -183,19 +183,16 @@ HTML_TEMPLATE = """
             border: 1.5px solid #38bdf8;
             position: relative; overflow: hidden;
         }
-        /* حلقه چرخان اول */
         .ai-ultra-logo::before {
             content: ''; position: absolute; width: 34px; height: 34px;
             border: 1.5px dashed rgba(244, 114, 182, 0.9); border-radius: 50%;
             animation: spin-clockwise 10s linear infinite;
         }
-        /* حلقه چرخان دوم معکوس */
         .ai-ultra-logo .inner-ring {
             position: absolute; width: 24px; height: 24px;
             border: 1.5px dotted rgba(56, 189, 248, 0.9); border-radius: 50%;
             animation: spin-counter 6s linear infinite;
         }
-        /* هسته مرکزی انرژی */
         .ai-ultra-logo::after {
             content: ''; position: absolute; width: 10px; height: 10px;
             background: #ffffff; border-radius: 50%;
@@ -308,7 +305,7 @@ HTML_TEMPLATE = """
 
         <div id="chat-tab" class="content-area active">
             <div class="chat-box" id="chat-box">
-                <div class="msg bot-msg">سلام! لوگوی جدید فوق‌العاده پیشرفته با دو حلقه چرخان فعال شد. چطور کمکتان کنم؟</div>
+                <div class="msg bot-msg">سلام! ارور رندر برطرف شد و حالا می‌توانید به راحتی برنامه را روی گوشی خود نصب کنید. چطور کمکتان کنم؟</div>
             </div>
             
             <div class="chat-input-wrapper">
@@ -368,7 +365,7 @@ HTML_TEMPLATE = """
                     deferredPrompt = null;
                 });
             } else {
-                alert("برای نصب روی موبایل: در اندروید از منوی سه نقطه مرورگر گزینه 'افزودن به صفحه اصلی' یا 'Install app' را بزنید. توجه داشته باشید که گوشی‌ها برای نصب PWA نیاز به بستر امن (HTTPS یا لوکال‌استوریج معتبر) دارند.");
+                alert("برای نصب روی موبایل: در مرورگر گوشی (مثل کروم) از منوی سه نقطه بالا گزینه 'Install app' یا 'Add to Home screen' را انتخاب کنید.");
             }
         }
 
@@ -581,12 +578,6 @@ def get_history():
     return jsonify({"status": "success", "history": history})
 
 @app.route("/api/chat", methods=["POST"])
-def chat():
-    data.get("phone") if 'data' in locals() else None # safe check
-    # standard handling below
-    pass
-
-@app.route("/api/chat", methods=["POST"])
 def chat_api():
     data = request.json
     phone = data.get("phone")
@@ -634,7 +625,7 @@ def generate_image():
     data = request.json
     prompt = data.get("prompt")
     try:
-        reply = get_gemini_model_text = get_gemini_model_and_chat([], f"Translate and optimize this into a detailed professional English prompt for image generation: {prompt}")
+        reply = get_gemini_model_and_chat([], f"Translate and optimize this into a detailed professional English prompt for image generation: {prompt}")
         clean_reply = reply.split("<small")[0] if reply else prompt
         final_p = clean_reply.strip().replace("\n", " ")
         
@@ -643,7 +634,7 @@ def generate_image():
         image_url = f"https://image.pollinations.ai/prompt/{encoded_p}?width=1024&height=1024&nologo=true&seed={rand_seed}"
         return jsonify({"status": "success", "image_url": image_url})
     except Exception as e:
-        return jsonify({"status": "error", "message": `err`})
+        return jsonify({"status": "error", "message": str(e)})
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=10000)
