@@ -119,7 +119,7 @@ def service_worker():
     """
     return app.response_class(sw_code, mimetype='application/javascript')
 
-# قالب HTML با لوگوی مدرن، درخشان و کاملاً پرشده
+# قالب HTML با لوگوی اختصاصی «آرین» (حرف A مدرن و استایلیش)
 HTML_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -171,12 +171,13 @@ HTML_TEMPLATE = """
         }
         .brand { font-size: 18px; font-weight: bold; color: var(--text-main); margin-bottom: 25px; display: flex; align-items: center; gap: 12px; }
         
-        /* لوگوی جدید پرشده با آیکون درخشان هوش مصنوعی */
-        .ai-logo {
-            width: 42px; height: 42px; background: linear-gradient(135deg, #6366f1, #a855f7, #ec4899);
+        /* لوگوی اختصاصی هوش مصنوعی آرین (نشان A خاص و منحصربه‌فرد) */
+        .arian-logo {
+            width: 42px; height: 42px; background: linear-gradient(135deg, #6366f1, #3b82f6, #06b6d4);
             border-radius: 12px; display: flex; align-items: center; justify-content: center;
-            box-shadow: 0 4px 15px rgba(99, 102, 241, 0.5); border: 1px solid rgba(255,255,255,0.25);
-            color: white; font-size: 18px;
+            box-shadow: 0 4px 18px rgba(99, 102, 241, 0.4); border: 1.5px solid rgba(255,255,255,0.3);
+            color: white; font-weight: 900; font-size: 22px; letter-spacing: -1px;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.3);
         }
 
         .menu-list { list-style: none; display: flex; flex-direction: column; gap: 10px; flex-grow: 1; }
@@ -235,7 +236,7 @@ HTML_TEMPLATE = """
     <div id="login-container">
         <div class="login-card">
             <div style="display: flex; justify-content: center; margin-bottom: 15px;">
-                <div class="ai-logo" style="width: 70px; height: 70px; font-size: 28px;"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+                <div class="arian-logo" style="width: 70px; height: 70px; font-size: 34px;">A</div>
             </div>
             <h2>ورود به هوش مصنوعی آرین</h2>
             <p style="color: var(--text-muted); margin-bottom: 20px; font-size: 14px;">نام و شماره تلفن خود را وارد کنید.</p>
@@ -255,7 +256,7 @@ HTML_TEMPLATE = """
 
     <aside id="sidebar" class="hidden">
         <div class="brand">
-            <div class="ai-logo"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+            <div class="arian-logo">A</div>
             <span>هوش مصنوعی آرین</span>
         </div>
         <ul class="menu-list">
@@ -269,7 +270,7 @@ HTML_TEMPLATE = """
     <main id="main-app" class="hidden">
         <header>
             <div style="display: flex; align-items: center; gap: 15px;">
-                <div class="ai-logo" style="width: 38px; height: 38px; font-size: 16px;"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+                <div class="arian-logo" style="width: 38px; height: 38px; font-size: 18px;">A</div>
                 <h3 id="current-title">چت هوشمند و تحلیل</h3>
             </div>
             <div class="user-badge"><i class="fa-solid fa-user-circle" style="color: var(--accent-color);"></i> <span id="display-name">کاربر</span></div>
@@ -277,7 +278,7 @@ HTML_TEMPLATE = """
 
         <div id="chat-tab" class="content-area active">
             <div class="chat-box" id="chat-box">
-                <div class="msg bot-msg">سلام! سیستم چرخش خودکار کلیدها و لوگوی جدید فعال است. چطور کمکتان کنم؟</div>
+                <div class="msg bot-msg">سلام! لوگوی اختصاصی و سیستم چرخش کلیدها فعال است. چطور کمکتان کنم؟</div>
             </div>
             
             <div class="chat-input-wrapper">
