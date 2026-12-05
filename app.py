@@ -82,7 +82,6 @@ def init_db():
 
 init_db()
 
-# مانیفست اختصاصی با لوگوی فوق‌العاده حرفه‌ای
 MANIFEST_JSON = {
     "name": "هوش مصنوعی پیشرفته آرین",
     "short_name": "آرین چت",
@@ -92,12 +91,12 @@ MANIFEST_JSON = {
     "theme_color": "#6366f1",
     "icons": [
         {
-            "src": "https://img.icons8.com/fluency/192/chatgpt.png",
+            "src": "https://img.icons8.com/fluency/192/google-gemini.png",
             "sizes": "192x192",
             "type": "image/png"
         },
         {
-            "src": "https://img.icons8.com/fluency/512/chatgpt.png",
+            "src": "https://img.icons8.com/fluency/512/google-gemini.png",
             "sizes": "512x512",
             "type": "image/png"
         }
@@ -120,7 +119,7 @@ def service_worker():
     """
     return app.response_class(sw_code, mimetype='application/javascript')
 
-# قالب HTML با لوگوی اختصاصی مینیمال و نئونی
+# قالب HTML با لوگوی مدرن جدید (بدون مغز)
 HTML_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -130,7 +129,7 @@ HTML_TEMPLATE = """
     <title>هوش مصنوعی پیشرفته آرین</title>
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#6366f1">
-    <link rel="icon" type="image/png" href="https://img.icons8.com/fluency/96/chatgpt.png">
+    <link rel="icon" type="image/png" href="https://img.icons8.com/fluency/96/google-gemini.png">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <style>
         :root {
@@ -172,16 +171,12 @@ HTML_TEMPLATE = """
         }
         .brand { font-size: 18px; font-weight: bold; color: var(--text-main); margin-bottom: 25px; display: flex; align-items: center; gap: 12px; }
         
-        /* طراحی لوگوی اختصاصی و یکتای آرین (مشابه پلتفرم‌های برتر AI) */
-        .unique-logo {
-            width: 44px; height: 44px; background: linear-gradient(135deg, #6366f1, #10b981);
+        /* لوگوی جدید مینیمال و ستاره‌ای (مشابه جمنای) */
+        .ai-logo {
+            width: 42px; height: 42px; background: linear-gradient(135deg, #6366f1, #a855f7, #ec4899);
             border-radius: 12px; display: flex; align-items: center; justify-content: center;
-            box-shadow: 0 4px 20px rgba(99, 102, 241, 0.5); border: 1px solid rgba(255,255,255,0.25);
-            color: white; font-size: 20px; position: relative;
-        }
-        .unique-logo::after {
-            content: ''; position: absolute; top: -3px; right: -3px; width: 10px; height: 10px;
-            background: #10b981; border-radius: 50%; box-shadow: 0 0 8px #10b981;
+            box-shadow: 0 4px 15px rgba(99, 102, 241, 0.5); border: 1px solid rgba(255,255,255,0.25);
+            color: white; font-size: 20px;
         }
 
         .menu-list { list-style: none; display: flex; flex-direction: column; gap: 10px; flex-grow: 1; }
@@ -240,7 +235,7 @@ HTML_TEMPLATE = """
     <div id="login-container">
         <div class="login-card">
             <div style="display: flex; justify-content: center; margin-bottom: 15px;">
-                <div class="unique-logo" style="width: 70px; height: 70px; font-size: 32px;"><i class="fa-solid fa-brain"></i></div>
+                <div class="ai-logo" style="width: 70px; height: 70px; font-size: 32px;"><i class="fa-solid fa-sparkles"></i></div>
             </div>
             <h2>ورود به هوش مصنوعی آرین</h2>
             <p style="color: var(--text-muted); margin-bottom: 20px; font-size: 14px;">نام و شماره تلفن خود را وارد کنید.</p>
@@ -260,7 +255,7 @@ HTML_TEMPLATE = """
 
     <aside id="sidebar" class="hidden">
         <div class="brand">
-            <div class="unique-logo"><i class="fa-solid fa-brain"></i></div>
+            <div class="ai-logo"><i class="fa-solid fa-sparkles"></i></div>
             <span>هوش مصنوعی آرین</span>
         </div>
         <ul class="menu-list">
@@ -274,7 +269,7 @@ HTML_TEMPLATE = """
     <main id="main-app" class="hidden">
         <header>
             <div style="display: flex; align-items: center; gap: 15px;">
-                <div class="unique-logo" style="width: 38px; height: 38px; font-size: 16px;"><i class="fa-solid fa-brain"></i></div>
+                <div class="ai-logo" style="width: 38px; height: 38px; font-size: 16px;"><i class="fa-solid fa-sparkles"></i></div>
                 <h3 id="current-title">چت هوشمند و تحلیل</h3>
             </div>
             <div class="user-badge"><i class="fa-solid fa-user-circle" style="color: var(--accent-color);"></i> <span id="display-name">کاربر</span></div>
@@ -282,7 +277,7 @@ HTML_TEMPLATE = """
 
         <div id="chat-tab" class="content-area active">
             <div class="chat-box" id="chat-box">
-                <div class="msg bot-msg">سلام! سیستم چرخش خودکار کلیدها و لوگوی جدید فعال است. چطور کمکتان کنم؟</div>
+                <div class="msg bot-msg">سلام! سیستم چرخش خودکار کلیدها و لوگوی مدرن جدید فعال است. چطور کمکتان کنم؟</div>
             </div>
             
             <div class="chat-input-wrapper">
