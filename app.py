@@ -11,7 +11,6 @@ import base64
 
 app = Flask(__name__)
 
-# مدیریت هوشمند و خطایاب ۶ کلید جمنای به صورت چرخشی
 def get_api_keys():
     env_keys = os.environ.get("GEMINI_API_KEY", "")
     keys = [k.strip() for k in env_keys.replace("\n", ",").split(",") if k.strip()]
@@ -82,11 +81,12 @@ def init_db():
 
 init_db()
 
-# مانیفست کاملاً استاندارد برای سازگاری کامل با PWABuilder و خروجی APK
+# مانیفست کامل و دارای id استاندارد برای فعال‌سازی دکمه دانلود APK
 MANIFEST_JSON = {
     "name": "هوش مصنوعی پیشرفته آرین",
     "short_name": "آرین چت",
     "start_url": "/",
+    "id": "com.arian.chat",
     "display": "standalone",
     "background_color": "#0f172a",
     "theme_color": "#6366f1",
@@ -126,7 +126,6 @@ def service_worker():
     """
     return app.response_class(sw_code, mimetype='application/javascript')
 
-# قالب HTML با لوگوی کوانتومی پیشرفته و رابط کاربری کامل
 HTML_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -327,7 +326,7 @@ HTML_TEMPLATE = """
 
         <div id="chat-tab" class="content-area active">
             <div class="chat-box" id="chat-box">
-                <div class="msg bot-msg">سلام! مانیفست کامل شد و حالا به راحتی می‌توانید از طریق PWABuilder خروجی APK بگیرید. چطور کمکتان کنم؟</div>
+                <div class="msg bot-msg">سلام! مانیفست کامل شد. حالا با افزودن شناسه‌ی یکتا، دکمه‌ی دانلود پکیج اندروید فعال شده است. چطور کمکتان کنم؟</div>
             </div>
             
             <div class="chat-input-wrapper">
