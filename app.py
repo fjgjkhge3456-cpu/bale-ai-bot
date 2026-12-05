@@ -1,4 +1,4 @@
-from flask import Flask, render_template_string, request, jsonify, send_from_directory
+from flask import Flask, render_template_string, request, jsonify
 import sqlite3
 import datetime
 import os
@@ -11,21 +11,26 @@ import base64
 
 app = Flask(__name__)
 
-# مدیریت دقیق ۶ کلید جمنای به صورت چرخشی
-ENV_KEYS = os.environ.get("GEMINI_API_KEY", "")
-API_KEYS_LIST = [k.strip() for k in ENV_KEYS.split(",") if k.strip()]
-if not API_KEYS_LIST:
-    API_KEYS_LIST = [""]
+# مدیریت پیشرفته و قدرتمند ۶ کلید جمنای به صورت چرخشی
+def get_api_keys():
+    env_keys = os.environ.get("GEMINI_API_KEY", "")
+    # جداسازی خودکار کلیدها با کاما، خط جدید یا فاصله برای جلوگیری از خطای تنظیمات
+    keys = [k.strip() for k in env_keys.replace("\n", ",").split(",") if k.strip()]
+    if not keys:
+        keys = [""]
+    return keys
 
 global_key_index = 0
 
 def get_gemini_model_and_chat(gemini_history, message, image_obj=None):
     global global_key_index
-    total_keys = len(API_KEYS_LIST) if len(API_KEYS_LIST) > 0 else 1
+    keys_list = get_api_keys()
+    total_keys = len(keys_list)
     
+    # تلاش چرخشی میان تک‌تک کلیدها
     for attempt in range(total_keys):
         current_index = global_key_index % total_keys
-        current_key = API_KEYS_LIST[current_index]
+        current_key = keys_list[current_index]
         
         try:
             if current_key:
@@ -43,11 +48,13 @@ def get_gemini_model_and_chat(gemini_history, message, image_obj=None):
             
             if response and response.text:
                 used_key_num = current_index + 1
-                reply_text = response.text + f"\n\n<small style='color: #6366f1; opacity: 0.8;'>⚙️ [ارسال شده با کلید شماره {used_key_num} از ۶]</small>"
+                reply_text = response.text + f"\n\n<small style='color: #6366f1; opacity: 0.8;'>⚙️ [ارسال شده با کلید شماره {used_key_num} از {total_keys}]</small>"
                 
+                # رفتن به کلید بعدی برای درخواست بعدی
                 global_key_index = (global_key_index + 1) % total_keys
                 return reply_text
         except Exception as e:
+            # اگر کلید فعلی ارور داد یا سهمیه‌اش تمام بود، بدون توقف به کلید بعدی برو
             global_key_index = (global_key_index + 1) % total_keys
             continue
             
@@ -79,7 +86,7 @@ def init_db():
 
 init_db()
 
-# مانیفست استاندارد برای قابلیت نصب برنامه (PWA)
+# مانیفست استاندارد با لوگوی اختصاصی و حرفه‌ای
 MANIFEST_JSON = {
     "name": "هوش مصنوعی آرین",
     "short_name": "آرین چت",
@@ -89,12 +96,12 @@ MANIFEST_JSON = {
     "theme_color": "#6366f1",
     "icons": [
         {
-            "src": "https://img.icons8.com/fluency/192/brain.png",
+            "src": "https://img.icons8.com/fluency/192/artificial-intelligence.png",
             "sizes": "192x192",
             "type": "image/png"
         },
         {
-            "src": "https://img.icons8.com/fluency/512/brain.png",
+            "src": "https://img.icons8.com/fluency/512/artificial-intelligence.png",
             "sizes": "512x512",
             "type": "image/png"
         }
@@ -117,7 +124,7 @@ def service_worker():
     """
     return app.response_class(sw_code, mimetype='application/javascript')
 
-# قالب HTML کامل همراه با لوگوی حرفه‌ای و دکمه نصب فعال
+# قالب HTML با لوگوی اختصاصی نئونی، طراحی مدرن و قابلیت نصب
 HTML_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -127,7 +134,7 @@ HTML_TEMPLATE = """
     <title>هوش مصنوعی پیشرفته آرین</title>
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#6366f1">
-    <link rel="icon" type="image/png" href="https://img.icons8.com/fluency/96/brain.png">
+    <link rel="icon" type="image/png" href="https://img.icons8.com/fluency/96/artificial-intelligence.png">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <style>
         :root {
@@ -168,7 +175,15 @@ HTML_TEMPLATE = """
             display: flex; flex-direction: column; padding: 20px;
         }
         .brand { font-size: 18px; font-weight: bold; color: var(--text-main); margin-bottom: 25px; display: flex; align-items: center; gap: 12px; }
-        .logo-img { width: 40px; height: 40px; border-radius: 10px; object-fit: cover; box-shadow: 0 4px 12px rgba(99, 102, 241, 0.4); }
+        
+        /* استایل لوگوی اختصاصی نئونی مثل پلتفرم‌های بزرگ */
+        .custom-logo {
+            width: 42px; height: 42px; background: linear-gradient(135deg, #6366f1, #ec4899);
+            border-radius: 12px; display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 4px 15px rgba(99, 102, 241, 0.4); border: 1px solid rgba(255,255,255,0.2);
+            color: white; font-size: 22px;
+        }
+
         .menu-list { list-style: none; display: flex; flex-direction: column; gap: 10px; flex-grow: 1; }
         .menu-item {
             padding: 12px 15px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 12px;
@@ -225,7 +240,7 @@ HTML_TEMPLATE = """
     <div id="login-container">
         <div class="login-card">
             <div style="display: flex; justify-content: center; margin-bottom: 15px;">
-                <img src="https://img.icons8.com/fluency/96/brain.png" class="logo-img" style="width: 70px; height: 70px;">
+                <div class="custom-logo" style="width: 65px; height: 65px; font-size: 32px;"><i class="fa-solid fa-microchip"></i></div>
             </div>
             <h2>ورود به هوش مصنوعی آرین</h2>
             <p style="color: var(--text-muted); margin-bottom: 20px; font-size: 14px;">نام و شماره تلفن خود را وارد کنید.</p>
@@ -245,7 +260,7 @@ HTML_TEMPLATE = """
 
     <aside id="sidebar" class="hidden">
         <div class="brand">
-            <img src="https://img.icons8.com/fluency/96/brain.png" class="logo-img">
+            <div class="custom-logo"><i class="fa-solid fa-microchip"></i></div>
             <span>هوش مصنوعی آرین</span>
         </div>
         <ul class="menu-list">
@@ -259,7 +274,7 @@ HTML_TEMPLATE = """
     <main id="main-app" class="hidden">
         <header>
             <div style="display: flex; align-items: center; gap: 15px;">
-                <img src="https://img.icons8.com/fluency/96/brain.png" class="logo-img" style="width: 35px; height: 35px;">
+                <div class="custom-logo" style="width: 36px; height: 36px; font-size: 18px;"><i class="fa-solid fa-microchip"></i></div>
                 <h3 id="current-title">چت هوشمند و تحلیل</h3>
             </div>
             <div class="user-badge"><i class="fa-solid fa-user-circle" style="color: var(--accent-color);"></i> <span id="display-name">کاربر</span></div>
@@ -267,7 +282,7 @@ HTML_TEMPLATE = """
 
         <div id="chat-tab" class="content-area active">
             <div class="chat-box" id="chat-box">
-                <div class="msg bot-msg">سلام! سیستم چرخش خودکار بین ۶ کلید فعال است. چطور کمکتان کنم؟</div>
+                <div class="msg bot-msg">سلام! سیستم چرخش خودکار بین کلیدهای شما کاملاً فعال است. چطور کمکتان کنم؟</div>
             </div>
             
             <div class="chat-input-wrapper">
@@ -570,7 +585,7 @@ def chat():
         reply = get_gemini_model_and_chat(gemini_history, message, pil_image)
         
         if not reply:
-            reply = "⚠️ تمامی سهمیه‌های کلیدهای ۶گانه به اتمام رسیده است."
+            reply = "⚠️ تمامی سهمیه‌های کلیدهای شما به اتمام رسیده است یا خطایی رخ داده است."
         
         cursor.execute("INSERT INTO chat_history (phone, role, content, timestamp) VALUES (?, 'user', ?, ?)", (phone, message, str(datetime.datetime.now())))
         cursor.execute("INSERT INTO chat_history (phone, role, content, timestamp) VALUES (?, 'assistant', ?, ?)", (phone, reply, str(datetime.datetime.now())))
