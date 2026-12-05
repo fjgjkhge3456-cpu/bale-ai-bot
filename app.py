@@ -82,7 +82,7 @@ def init_db():
 
 init_db()
 
-# مانیفست اختصاصی با لوگوی ترکیبی جدید
+# مانیفست اختصاصی با قابلیت نصب پویای PWA
 MANIFEST_JSON = {
     "name": "هوش مصنوعی پیشرفته آرین",
     "short_name": "آرین چت",
@@ -120,7 +120,7 @@ def service_worker():
     """
     return app.response_class(sw_code, mimetype='application/javascript')
 
-# قالب HTML با لوگوی ترکیبی سبز و قرمز (داخل در داخل)
+# قالب HTML با طراحی لوگوی ترکیبی و رابط کاربری مدرن
 HTML_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -172,7 +172,6 @@ HTML_TEMPLATE = """
         }
         .brand { font-size: 18px; font-weight: bold; color: var(--text-main); margin-bottom: 25px; display: flex; align-items: center; gap: 12px; }
         
-        /* طراحی لوگوی ترکیبی جدید (پایه قرمز، لایه سبز و المان جمنای داخل آن) */
         .custom-logo {
             width: 44px; height: 44px; background: linear-gradient(135deg, #ef4444, #dc2626);
             border-radius: 14px; display: flex; align-items: center; justify-content: center;
@@ -594,7 +593,7 @@ def chat():
         conn.close()
         
         return jsonify({"status": "success", "reply": reply})
-    exceptException as e:
+    except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
 
 @app.route("/api/image", methods=["POST"])
