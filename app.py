@@ -119,7 +119,7 @@ def service_worker():
     """
     return app.response_class(sw_code, mimetype='application/javascript')
 
-# قالب HTML با لوگوی فوق‌العاده حرفه‌ای، شیشه‌ای و درخشان آرین
+# قالب HTML با لوگوی گرافیکی بی‌نظیر، مستقل و مدرن هوش مصنوعی
 HTML_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -171,19 +171,23 @@ HTML_TEMPLATE = """
         }
         .brand { font-size: 18px; font-weight: bold; color: var(--text-main); margin-bottom: 25px; display: flex; align-items: center; gap: 12px; }
         
-        /* طراحی لوگوی اختصاصی و فوق‌پیشرفته آرین (A مدرن با افکت شیشه‌ای، گرادیانت نئونی و نقطه هوش مصنوعی) */
-        .arian-logo {
-            width: 44px; height: 44px; 
-            background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 50%, #db2777 100%);
-            border-radius: 14px; display: flex; align-items: center; justify-content: center;
-            box-shadow: 0 0 20px rgba(124, 58, 237, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.4); 
-            border: 1.5px solid rgba(255, 255, 255, 0.25);
-            color: white; font-weight: 900; font-size: 24px; letter-spacing: -1px;
-            position: relative; text-shadow: 0 2px 5px rgba(0,0,0,0.4);
+        /* لوگوی هندسی و پیشرفته هوش مصنوعی (شبکه‌ی نورونی و هسته پردازشی) */
+        .ai-core-logo {
+            width: 44px; height: 44px;
+            background: linear-gradient(135deg, #3b82f6 0%, #6366f1 50%, #ec4899 100%);
+            border-radius: 12px; display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 0 20px rgba(99, 102, 241, 0.6), inset 0 1px 2px rgba(255, 255, 255, 0.5);
+            border: 1.5px solid rgba(255, 255, 255, 0.3);
+            color: white; font-size: 20px; position: relative;
         }
-        .arian-logo::after {
-            content: ''; position: absolute; top: -3px; right: -3px; width: 11px; height: 11px;
-            background: #38bdf8; border-radius: 50%; box-shadow: 0 0 10px #38bdf8;
+        .ai-core-logo::before {
+            content: ''; position: absolute; width: 16px; height: 16px;
+            border: 2px solid rgba(255, 255, 255, 0.8); border-radius: 4px;
+            transform: rotate(45deg); box-shadow: 0 0 8px rgba(255,255,255,0.5);
+        }
+        .ai-core-logo::after {
+            content: ''; position: absolute; top: -3px; right: -3px; width: 10px; height: 10px;
+            background: #38bdf8; border-radius: 50%; box-shadow: 0 0 8px #38bdf8;
             border: 2px solid #1e293b;
         }
 
@@ -243,7 +247,7 @@ HTML_TEMPLATE = """
     <div id="login-container">
         <div class="login-card">
             <div style="display: flex; justify-content: center; margin-bottom: 15px;">
-                <div class="arian-logo" style="width: 75px; height: 75px; font-size: 38px;">A</div>
+                <div class="ai-core-logo" style="width: 75px; height: 75px;"></div>
             </div>
             <h2>ورود به هوش مصنوعی آرین</h2>
             <p style="color: var(--text-muted); margin-bottom: 20px; font-size: 14px;">نام و شماره تلفن خود را وارد کنید.</p>
@@ -263,7 +267,7 @@ HTML_TEMPLATE = """
 
     <aside id="sidebar" class="hidden">
         <div class="brand">
-            <div class="arian-logo">A</div>
+            <div class="ai-core-logo"></div>
             <span>هوش مصنوعی آرین</span>
         </div>
         <ul class="menu-list">
@@ -277,7 +281,7 @@ HTML_TEMPLATE = """
     <main id="main-app" class="hidden">
         <header>
             <div style="display: flex; align-items: center; gap: 15px;">
-                <div class="arian-logo" style="width: 38px; height: 38px; font-size: 18px;">A</div>
+                <div class="ai-core-logo" style="width: 38px; height: 38px;"></div>
                 <h3 id="current-title">چت هوشمند و تحلیل</h3>
             </div>
             <div class="user-badge"><i class="fa-solid fa-user-circle" style="color: var(--accent-color);"></i> <span id="display-name">کاربر</span></div>
@@ -285,7 +289,7 @@ HTML_TEMPLATE = """
 
         <div id="chat-tab" class="content-area active">
             <div class="chat-box" id="chat-box">
-                <div class="msg bot-msg">سلام! لوگوی جدید و فوق‌العاده شیک آرین با موفقیت فعال شد. چطور کمکتان کنم؟</div>
+                <div class="msg bot-msg">سلام! لوگوی هسته هوش مصنوعی و سامانه چرخشی کلیدها فعال شد. چطور کمکتان کنم؟</div>
             </div>
             
             <div class="chat-input-wrapper">
