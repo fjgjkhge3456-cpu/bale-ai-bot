@@ -82,6 +82,7 @@ def init_db():
 
 init_db()
 
+# مانیفست کاملاً استاندارد برای سازگاری کامل با PWABuilder و خروجی APK
 MANIFEST_JSON = {
     "name": "هوش مصنوعی پیشرفته آرین",
     "short_name": "آرین چت",
@@ -89,16 +90,19 @@ MANIFEST_JSON = {
     "display": "standalone",
     "background_color": "#0f172a",
     "theme_color": "#6366f1",
+    "description": "سامانه هوش مصنوعی پیشرفته با قابلیت حافظه، چت و رندر تصویر",
     "icons": [
         {
             "src": "https://img.icons8.com/fluency/192/google-gemini.png",
             "sizes": "192x192",
-            "type": "image/png"
+            "type": "image/png",
+            "purpose": "any maskable"
         },
         {
             "src": "https://img.icons8.com/fluency/512/google-gemini.png",
             "sizes": "512x512",
-            "type": "image/png"
+            "type": "image/png",
+            "purpose": "any maskable"
         }
     ]
 }
@@ -122,7 +126,7 @@ def service_worker():
     """
     return app.response_class(sw_code, mimetype='application/javascript')
 
-# قالب HTML با لوگوی فوق‌العاده پیچیده، سایبرپانک و لایه‌لایه جدید
+# قالب HTML با لوگوی کوانتومی پیشرفته و رابط کاربری کامل
 HTML_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -174,29 +178,34 @@ HTML_TEMPLATE = """
         }
         .brand { font-size: 18px; font-weight: bold; color: var(--text-main); margin-bottom: 25px; display: flex; align-items: center; gap: 12px; }
         
-        /* لوگوی بسیار پیچیده، لایه‌لایه، مدرن و با دو حلقه چرخان متقاطع */
-        .ai-ultra-logo {
+        .ai-quantum-logo {
             width: 44px; height: 44px;
-            background: radial-gradient(circle, #4f46e5 0%, #0f172a 90%);
-            border-radius: 12px; display: flex; align-items: center; justify-content: center;
-            box-shadow: 0 0 25px rgba(99, 102, 241, 0.7), inset 0 0 10px rgba(56, 189, 248, 0.5);
-            border: 1.5px solid #38bdf8;
+            background: radial-gradient(circle, #3b82f6 0%, #1e1b4b 85%);
+            border-radius: 14px; display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 0 25px rgba(59, 130, 246, 0.8), inset 0 0 12px rgba(244, 114, 182, 0.6);
+            border: 1.5px solid #a855f7;
             position: relative; overflow: hidden;
         }
-        .ai-ultra-logo::before {
-            content: ''; position: absolute; width: 34px; height: 34px;
-            border: 1.5px dashed rgba(244, 114, 182, 0.9); border-radius: 50%;
-            animation: spin-clockwise 10s linear infinite;
+        .ai-quantum-logo::before {
+            content: ''; position: absolute; width: 36px; height: 36px;
+            border: 1.5px dashed rgba(56, 189, 248, 0.9); border-radius: 50%;
+            animation: spin-clockwise 12s linear infinite;
         }
-        .ai-ultra-logo .inner-ring {
-            position: absolute; width: 24px; height: 24px;
-            border: 1.5px dotted rgba(56, 189, 248, 0.9); border-radius: 50%;
-            animation: spin-counter 6s linear infinite;
+        .ai-quantum-logo .ring-mid {
+            position: absolute; width: 28px; height: 28px;
+            border: 1.5px dotted rgba(244, 114, 182, 0.9); border-radius: 50%;
+            animation: spin-counter 8s linear infinite;
         }
-        .ai-ultra-logo::after {
-            content: ''; position: absolute; width: 10px; height: 10px;
+        .ai-quantum-logo .ring-inner {
+            position: absolute; width: 20px; height: 20px;
+            border: 1.5px solid rgba(250, 204, 21, 0.8); border-radius: 4px;
+            animation: spin-clockwise 5s linear infinite;
+        }
+        .ai-quantum-logo::after {
+            content: ''; position: absolute; width: 8px; height: 8px;
             background: #ffffff; border-radius: 50%;
-            box-shadow: 0 0 12px #ffffff, 0 0 20px #f472b6;
+            box-shadow: 0 0 15px #ffffff, 0 0 25px #3b82f6;
+            animation: pulse-glow 2s infinite ease-in-out;
         }
         @keyframes spin-clockwise {
             0% { transform: rotate(0deg); }
@@ -205,6 +214,10 @@ HTML_TEMPLATE = """
         @keyframes spin-counter {
             0% { transform: rotate(0deg); }
             100% { transform: rotate(-360deg); }
+        }
+        @keyframes pulse-glow {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.4); opacity: 0.7; }
         }
 
         .menu-list { list-style: none; display: flex; flex-direction: column; gap: 10px; flex-grow: 1; }
@@ -263,7 +276,10 @@ HTML_TEMPLATE = """
     <div id="login-container">
         <div class="login-card">
             <div style="display: flex; justify-content: center; margin-bottom: 15px;">
-                <div class="ai-ultra-logo" style="width: 75px; height: 75px;"><div class="inner-ring" style="width: 45px; height: 45px;"></div></div>
+                <div class="ai-quantum-logo" style="width: 75px; height: 75px;">
+                    <div class="ring-mid" style="width: 50px; height: 50px;"></div>
+                    <div class="ring-inner" style="width: 32px; height: 32px;"></div>
+                </div>
             </div>
             <h2>ورود به هوش مصنوعی آرین</h2>
             <p style="color: var(--text-muted); margin-bottom: 20px; font-size: 14px;">نام و شماره تلفن خود را وارد کنید.</p>
@@ -283,7 +299,10 @@ HTML_TEMPLATE = """
 
     <aside id="sidebar" class="hidden">
         <div class="brand">
-            <div class="ai-ultra-logo"><div class="inner-ring"></div></div>
+            <div class="ai-quantum-logo">
+                <div class="ring-mid"></div>
+                <div class="ring-inner"></div>
+            </div>
             <span>هوش مصنوعی آرین</span>
         </div>
         <ul class="menu-list">
@@ -297,7 +316,10 @@ HTML_TEMPLATE = """
     <main id="main-app" class="hidden">
         <header>
             <div style="display: flex; align-items: center; gap: 15px;">
-                <div class="ai-ultra-logo" style="width: 38px; height: 38px;"><div class="inner-ring" style="width: 22px; height: 22px;"></div></div>
+                <div class="ai-quantum-logo" style="width: 38px; height: 38px;">
+                    <div class="ring-mid" style="width: 26px; height: 26px;"></div>
+                    <div class="ring-inner" style="width: 16px; height: 16px;"></div>
+                </div>
                 <h3 id="current-title">چت هوشمند و تحلیل</h3>
             </div>
             <div class="user-badge"><i class="fa-solid fa-user-circle" style="color: var(--accent-color);"></i> <span id="display-name">کاربر</span></div>
@@ -305,7 +327,7 @@ HTML_TEMPLATE = """
 
         <div id="chat-tab" class="content-area active">
             <div class="chat-box" id="chat-box">
-                <div class="msg bot-msg">سلام! ارور رندر برطرف شد و حالا می‌توانید به راحتی برنامه را روی گوشی خود نصب کنید. چطور کمکتان کنم؟</div>
+                <div class="msg bot-msg">سلام! مانیفست کامل شد و حالا به راحتی می‌توانید از طریق PWABuilder خروجی APK بگیرید. چطور کمکتان کنم؟</div>
             </div>
             
             <div class="chat-input-wrapper">
@@ -365,7 +387,7 @@ HTML_TEMPLATE = """
                     deferredPrompt = null;
                 });
             } else {
-                alert("برای نصب روی موبایل: در مرورگر گوشی (مثل کروم) از منوی سه نقطه بالا گزینه 'Install app' یا 'Add to Home screen' را انتخاب کنید.");
+                alert("برای نصب روی موبایل: از منوی سه نقطه مرورگر گوشی (کروم) گزینه 'Install app' یا 'Add to Home screen' را انتخاب کنید.");
             }
         }
 
