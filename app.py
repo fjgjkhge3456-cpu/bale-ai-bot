@@ -119,7 +119,7 @@ def service_worker():
     """
     return app.response_class(sw_code, mimetype='application/javascript')
 
-# قالب HTML با لوگوی گرافیکی بی‌نظیر، مستقل و مدرن هوش مصنوعی
+# قالب HTML با لوگوی فوق‌العاده پیچیده، چندلایه، نورانی و سایبرپانک هوش مصنوعی
 HTML_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -171,24 +171,31 @@ HTML_TEMPLATE = """
         }
         .brand { font-size: 18px; font-weight: bold; color: var(--text-main); margin-bottom: 25px; display: flex; align-items: center; gap: 12px; }
         
-        /* لوگوی هندسی و پیشرفته هوش مصنوعی (شبکه‌ی نورونی و هسته پردازشی) */
-        .ai-core-logo {
+        /* لوگوی بسیار پیچیده، لایه‌لایه و سایبرپانک هوش مصنوعی (شبکه عصبی پیشرفته) */
+        .ai-complex-logo {
             width: 44px; height: 44px;
-            background: linear-gradient(135deg, #3b82f6 0%, #6366f1 50%, #ec4899 100%);
+            background: radial-gradient(circle, #3b82f6 0%, #1e1b4b 80%);
             border-radius: 12px; display: flex; align-items: center; justify-content: center;
-            box-shadow: 0 0 20px rgba(99, 102, 241, 0.6), inset 0 1px 2px rgba(255, 255, 255, 0.5);
-            border: 1.5px solid rgba(255, 255, 255, 0.3);
-            color: white; font-size: 20px; position: relative;
+            box-shadow: 0 0 22px rgba(59, 130, 246, 0.7), inset 0 0 10px rgba(168, 85, 247, 0.5);
+            border: 1.5px solid #60a5fa;
+            position: relative; overflow: hidden;
         }
-        .ai-core-logo::before {
-            content: ''; position: absolute; width: 16px; height: 16px;
-            border: 2px solid rgba(255, 255, 255, 0.8); border-radius: 4px;
-            transform: rotate(45deg); box-shadow: 0 0 8px rgba(255,255,255,0.5);
+        /* لایه اول: قاب هندسی چرخان بیرونی */
+        .ai-complex-logo::before {
+            content: ''; position: absolute; width: 30px; height: 30px;
+            border: 1.5px dashed rgba(244, 114, 182, 0.8); border-radius: 50%;
+            animation: spin-slow 8s linear infinite;
         }
-        .ai-core-logo::after {
-            content: ''; position: absolute; top: -3px; right: -3px; width: 10px; height: 10px;
-            background: #38bdf8; border-radius: 50%; box-shadow: 0 0 8px #38bdf8;
-            border: 2px solid #1e293b;
+        /* لایه دوم: هسته مرکزی درخشان انرژی */
+        .ai-complex-logo::after {
+            content: ''; position: absolute; width: 14px; height: 14px;
+            background: linear-gradient(135deg, #f472b6, #38bdf8);
+            border-radius: 4px; transform: rotate(45deg);
+            box-shadow: 0 0 12px #f472b6;
+        }
+        @keyframes spin-slow {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
         }
 
         .menu-list { list-style: none; display: flex; flex-direction: column; gap: 10px; flex-grow: 1; }
@@ -247,7 +254,7 @@ HTML_TEMPLATE = """
     <div id="login-container">
         <div class="login-card">
             <div style="display: flex; justify-content: center; margin-bottom: 15px;">
-                <div class="ai-core-logo" style="width: 75px; height: 75px;"></div>
+                <div class="ai-complex-logo" style="width: 75px; height: 75px;"></div>
             </div>
             <h2>ورود به هوش مصنوعی آرین</h2>
             <p style="color: var(--text-muted); margin-bottom: 20px; font-size: 14px;">نام و شماره تلفن خود را وارد کنید.</p>
@@ -267,7 +274,7 @@ HTML_TEMPLATE = """
 
     <aside id="sidebar" class="hidden">
         <div class="brand">
-            <div class="ai-core-logo"></div>
+            <div class="ai-complex-logo"></div>
             <span>هوش مصنوعی آرین</span>
         </div>
         <ul class="menu-list">
@@ -281,7 +288,7 @@ HTML_TEMPLATE = """
     <main id="main-app" class="hidden">
         <header>
             <div style="display: flex; align-items: center; gap: 15px;">
-                <div class="ai-core-logo" style="width: 38px; height: 38px;"></div>
+                <div class="ai-complex-logo" style="width: 38px; height: 38px;"></div>
                 <h3 id="current-title">چت هوشمند و تحلیل</h3>
             </div>
             <div class="user-badge"><i class="fa-solid fa-user-circle" style="color: var(--accent-color);"></i> <span id="display-name">کاربر</span></div>
@@ -289,7 +296,7 @@ HTML_TEMPLATE = """
 
         <div id="chat-tab" class="content-area active">
             <div class="chat-box" id="chat-box">
-                <div class="msg bot-msg">سلام! لوگوی هسته هوش مصنوعی و سامانه چرخشی کلیدها فعال شد. چطور کمکتان کنم؟</div>
+                <div class="msg bot-msg">سلام! لوگوی جدید، پیشرفته و شبکه‌ی عصبیِ پیچیده فعال شد. چطور کمکتان کنم؟</div>
             </div>
             
             <div class="chat-input-wrapper">
