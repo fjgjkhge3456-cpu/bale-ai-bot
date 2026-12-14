@@ -20,10 +20,11 @@ def get_api_keys():
 
 global_key_index = 0
 
-def get_gemini_model_and_chat(gemini_history, message, image_obj=None):
+def get_gemini_model_and_chat(gemini_history, message, image_objs=None):
     global global_key_index
     keys_list = get_api_keys()
     total_keys = len(keys_list)
+    image_objs = image_objs or []
     
     for attempt in range(total_keys):
         current_index = global_key_index % total_keys
@@ -38,10 +39,8 @@ def get_gemini_model_and_chat(gemini_history, message, image_obj=None):
             model = genai.GenerativeModel('gemini-3-flash-preview')
             chat_session = model.start_chat(history=gemini_history)
             
-            if image_obj:
-                response = chat_session.send_message([message, image_obj])
-            else:
-                response = chat_session.send_message(message)
+            content_parts = [message] + image_objs
+            response = chat_session.send_message(content_parts)
             
             if response and response.text:
                 used_key_num = current_index + 1
@@ -81,7 +80,6 @@ def init_db():
 
 init_db()
 
-# مانیفست کامل و دارای id استاندارد برای فعال‌سازی دکمه دانلود APK
 MANIFEST_JSON = {
     "name": "هوش مصنوعی پیشرفته آرین",
     "short_name": "آرین چت",
@@ -139,133 +137,146 @@ HTML_TEMPLATE = """
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <style>
         :root {
-            --bg-color: #0f172a;
-            --sidebar-bg: #1e293b;
-            --card-bg: #1e293b;
+            --bg-color: #0b1120;
+            --sidebar-bg: #111827;
+            --card-bg: #111827;
             --accent-color: #6366f1;
             --accent-hover: #4f46e5;
             --text-main: #f8fafc;
             --text-muted: #94a3b8;
-            --border-color: #334155;
+            --border-color: #1e293b;
         }
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
         body { background-color: var(--bg-color); color: var(--text-main); height: 100vh; display: flex; overflow: hidden; }
         
         #login-container {
             position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(15, 23, 42, 0.95); display: flex; justify-content: center; align-items: center; z-index: 1000;
+            background: rgba(11, 17, 32, 0.96); display: flex; justify-content: center; align-items: center; z-index: 1000;
         }
         .login-card {
-            background: var(--card-bg); padding: 40px; border-radius: 16px; width: 100%; max-width: 420px;
-            box-shadow: 0 10px 25px rgba(0,0,0,0.5); border: 1px solid var(--border-color); text-align: center;
+            background: var(--card-bg); padding: 40px; border-radius: 18px; width: 100%; max-width: 420px;
+            box-shadow: 0 15px 35px rgba(0,0,0,0.6); border: 1px solid var(--border-color); text-align: center;
         }
-        .login-card h2 { margin-bottom: 20px; color: var(--text-main); font-size: 24px; }
+        .login-card h2 { margin-bottom: 12px; color: var(--text-main); font-size: 23px; }
         .login-card input {
-            width: 100%; padding: 14px; margin: 12px 0; background: #0f172a; border: 1px solid var(--border-color);
-            border-radius: 8px; color: white; font-size: 15px; outline: none; transition: 0.3s;
+            width: 100%; padding: 14px; margin: 10px 0; background: var(--bg-color); border: 1px solid var(--border-color);
+            border-radius: 10px; color: white; font-size: 15px; outline: none; transition: 0.25s;
         }
-        .login-card input:focus { border-color: var(--accent-color); box-shadow: 0 0 8px rgba(99, 102, 241, 0.3); }
+        .login-card input:focus { border-color: var(--accent-color); box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2); }
         .login-card button {
             width: 100%; padding: 14px; background: var(--accent-color); color: white; border: none;
-            border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; margin-top: 15px; transition: 0.3s;
+            border-radius: 10px; font-size: 16px; font-weight: bold; cursor: pointer; margin-top: 14px; transition: 0.25s;
         }
         .login-card button:hover { background: var(--accent-hover); }
 
         aside {
-            width: 280px; background: var(--sidebar-bg); border-left: 1px solid var(--border-color);
-            display: flex; flex-direction: column; padding: 20px;
+            width: 270px; background: var(--sidebar-bg); border-left: 1px solid var(--border-color);
+            display: flex; flex-direction: column; padding: 20px; flex-shrink: 0;
         }
-        .brand { font-size: 18px; font-weight: bold; color: var(--text-main); margin-bottom: 25px; display: flex; align-items: center; gap: 12px; }
+        .brand { font-size: 17px; font-weight: bold; color: var(--text-main); margin-bottom: 24px; display: flex; align-items: center; gap: 12px; }
         
         .ai-quantum-logo {
-            width: 44px; height: 44px;
+            width: 42px; height: 42px;
             background: radial-gradient(circle, #3b82f6 0%, #1e1b4b 85%);
-            border-radius: 14px; display: flex; align-items: center; justify-content: center;
-            box-shadow: 0 0 25px rgba(59, 130, 246, 0.8), inset 0 0 12px rgba(244, 114, 182, 0.6);
+            border-radius: 13px; display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 0 20px rgba(59, 130, 246, 0.65), inset 0 0 10px rgba(244, 114, 182, 0.5);
             border: 1.5px solid #a855f7;
-            position: relative; overflow: hidden;
+            position: relative; overflow: hidden; flex-shrink: 0;
         }
         .ai-quantum-logo::before {
-            content: ''; position: absolute; width: 36px; height: 36px;
+            content: ''; position: absolute; width: 34px; height: 34px;
             border: 1.5px dashed rgba(56, 189, 248, 0.9); border-radius: 50%;
             animation: spin-clockwise 12s linear infinite;
         }
         .ai-quantum-logo .ring-mid {
-            position: absolute; width: 28px; height: 28px;
+            position: absolute; width: 26px; height: 26px;
             border: 1.5px dotted rgba(244, 114, 182, 0.9); border-radius: 50%;
             animation: spin-counter 8s linear infinite;
         }
         .ai-quantum-logo .ring-inner {
-            position: absolute; width: 20px; height: 20px;
+            position: absolute; width: 18px; height: 18px;
             border: 1.5px solid rgba(250, 204, 21, 0.8); border-radius: 4px;
             animation: spin-clockwise 5s linear infinite;
         }
         .ai-quantum-logo::after {
-            content: ''; position: absolute; width: 8px; height: 8px;
+            content: ''; position: absolute; width: 7px; height: 7px;
             background: #ffffff; border-radius: 50%;
-            box-shadow: 0 0 15px #ffffff, 0 0 25px #3b82f6;
+            box-shadow: 0 0 12px #ffffff, 0 0 20px #3b82f6;
             animation: pulse-glow 2s infinite ease-in-out;
         }
-        @keyframes spin-clockwise {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
-        }
-        @keyframes spin-counter {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(-360deg); }
-        }
-        @keyframes pulse-glow {
-            0%, 100% { transform: scale(1); opacity: 1; }
-            50% { transform: scale(1.4); opacity: 0.7; }
-        }
+        @keyframes spin-clockwise { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        @keyframes spin-counter { 0% { transform: rotate(0deg); } 100% { transform: rotate(-360deg); } }
+        @keyframes pulse-glow { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.35); opacity: 0.7; } }
 
-        .menu-list { list-style: none; display: flex; flex-direction: column; gap: 10px; flex-grow: 1; }
+        .menu-list { list-style: none; display: flex; flex-direction: column; gap: 8px; flex-grow: 1; }
         .menu-item {
-            padding: 12px 15px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 12px;
-            color: var(--text-muted); font-size: 15px; transition: 0.3s;
+            padding: 12px 14px; border-radius: 10px; cursor: pointer; display: flex; align-items: center; gap: 12px;
+            color: var(--text-muted); font-size: 14.5px; transition: 0.2s;
         }
         .menu-item:hover, .menu-item.active { background: var(--accent-color); color: white; }
 
-        main { flex-grow: 1; display: flex; flex-direction: column; height: 100%; background: var(--bg-color); }
-        header { padding: 20px 30px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; }
-        .user-badge { background: var(--sidebar-bg); padding: 8px 16px; border-radius: 20px; font-size: 14px; border: 1px solid var(--border-color); display: flex; align-items: center; gap: 8px; }
+        main { flex-grow: 1; display: flex; flex-direction: column; height: 100%; background: var(--bg-color); min-width: 0; }
+        header { padding: 16px 24px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; background: rgba(17, 24, 39, 0.7); backdrop-filter: blur(8px); }
+        .user-badge { background: var(--sidebar-bg); padding: 8px 14px; border-radius: 20px; font-size: 13.5px; border: 1px solid var(--border-color); display: flex; align-items: center; gap: 8px; }
 
-        .content-area { flex-grow: 1; padding: 30px; overflow-y: auto; display: none; }
+        .content-area { flex-grow: 1; display: none; overflow: hidden; }
         .content-area.active { display: flex; flex-direction: column; }
 
-        .chat-box { flex-grow: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 15px; max-height: calc(100vh - 220px); }
-        .msg { max-width: 75%; padding: 14px 18px; border-radius: 12px; line-height: 1.6; font-size: 15px; word-wrap: break-word; }
-        .user-msg { background: var(--accent-color); color: white; align-self: flex-start; border-bottom-left-radius: 2px; }
-        .bot-msg { background: var(--sidebar-bg); color: var(--text-main); align-self: flex-end; border-bottom-right-radius: 2px; border: 1px solid var(--border-color); }
-        .msg img { max-width: 100%; border-radius: 8px; margin-top: 8px; }
+        .chat-box { flex-grow: 1; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+        .msg { max-width: 78%; padding: 14px 18px; border-radius: 14px; line-height: 1.7; font-size: 15px; word-wrap: break-word; white-space: pre-line; }
+        .user-msg { background: var(--accent-color); color: white; align-self: flex-start; border-bottom-left-radius: 4px; box-shadow: 0 4px 14px rgba(99, 102, 241, 0.25); }
+        .bot-msg { background: var(--sidebar-bg); color: var(--text-main); align-self: flex-end; border-bottom-right-radius: 4px; border: 1px solid var(--border-color); }
+        .msg-images { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+        .msg-images img { max-width: 180px; max-height: 180px; object-fit: cover; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); }
         
-        .chat-input-wrapper { background: var(--sidebar-bg); border-top: 1px solid var(--border-color); padding: 15px 20px; }
-        .preview-container { display: flex; gap: 10px; margin-bottom: 10px; align-items: center; }
-        .preview-thumb { position: relative; width: 60px; height: 60px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border-color); }
+        .chat-input-wrapper { background: var(--sidebar-bg); border-top: 1px solid var(--border-color); padding: 14px 20px; }
+        .preview-container { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; align-items: center; }
+        .preview-thumb { position: relative; width: 68px; height: 68px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border-color); }
         .preview-thumb img { width: 100%; height: 100%; object-fit: cover; }
-        .preview-thumb .remove-btn { position: absolute; top: 2px; right: 2px; background: rgba(0,0,0,0.7); color: white; border: none; border-radius: 50%; width: 18px; height: 18px; font-size: 10px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+        .preview-thumb .remove-btn {
+            position: absolute; top: 3px; right: 3px; background: rgba(15, 23, 42, 0.85); color: white;
+            border: none; border-radius: 50%; width: 20px; height: 20px; font-size: 11px; cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+        }
+        .preview-thumb .remove-btn:hover { background: #ef4444; }
 
         .chat-input-area { display: flex; gap: 10px; align-items: center; }
         .chat-input-area input[type="text"] {
-            flex-grow: 1; padding: 14px; background: #0f172a; border: 1px solid var(--border-color);
-            border-radius: 8px; color: white; font-size: 15px; outline: none;
+            flex-grow: 1; padding: 13px 16px; background: var(--bg-color); border: 1px solid var(--border-color);
+            border-radius: 10px; color: white; font-size: 15px; outline: none; transition: 0.2s;
         }
-        .icon-btn { background: #334155; color: white; border: none; width: 45px; height: 45px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 18px; transition: 0.3s; }
-        .icon-btn:hover { background: var(--accent-color); }
-        .send-btn { padding: 0 25px; height: 45px; background: var(--accent-color); color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; transition: 0.3s; display: flex; align-items: center; gap: 8px; }
+        .chat-input-area input[type="text"]:focus { border-color: var(--accent-color); }
+        .icon-btn {
+            background: #1e293b; color: #e2e8f0; border: 1px solid var(--border-color); width: 44px; height: 44px;
+            border-radius: 10px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 17px; transition: 0.2s; flex-shrink: 0;
+        }
+        .icon-btn:hover { background: var(--accent-color); border-color: var(--accent-color); color: white; }
+        .send-btn {
+            padding: 0 22px; height: 44px; background: var(--accent-color); color: white; border: none;
+            border-radius: 10px; cursor: pointer; font-weight: bold; transition: 0.2s; display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+        }
         .send-btn:hover { background: var(--accent-hover); }
 
-        #install-btn { background: linear-gradient(135deg, #10b981, #059669); }
+        #install-btn { background: linear-gradient(135deg, #10b981, #059669); color: white; }
 
-        #camera-modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 2000; justify-content: center; align-items: center; flex-direction: column; }
-        #camera-modal video { width: 100%; max-width: 500px; border-radius: 12px; border: 2px solid var(--border-color); }
-        .camera-actions { margin-top: 15px; display: flex; gap: 15px; }
+        #camera-modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); z-index: 2000; justify-content: center; align-items: center; flex-direction: column; padding: 16px; }
+        #camera-modal video { width: 100%; max-width: 500px; border-radius: 14px; border: 2px solid var(--border-color); }
+        .camera-actions { margin-top: 16px; display: flex; gap: 12px; }
 
-        .image-studio { text-align: center; max-width: 600px; margin: 0 auto; width: 100%; }
-        .image-studio input { width: 100%; padding: 14px; background: var(--sidebar-bg); border: 1px solid var(--border-color); border-radius: 8px; color: white; margin-bottom: 15px; }
-        .image-studio button { width: 100%; padding: 14px; background: var(--accent-color); color: white; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; }
-        #image-result { margin-top: 25px; }
-        #image-result img { max-width: 100%; border-radius: 12px; box-shadow: 0 5px 15px rgba(0,0,0,0.5); border: 1px solid var(--border-color); }
+        .image-studio { text-align: center; max-width: 600px; margin: 30px auto; width: 100%; padding: 0 20px; }
+        .image-studio input { width: 100%; padding: 14px; background: var(--sidebar-bg); border: 1px solid var(--border-color); border-radius: 10px; color: white; margin-bottom: 14px; outline: none; }
+        .image-studio button { width: 100%; padding: 14px; background: var(--accent-color); color: white; border: none; border-radius: 10px; font-weight: bold; cursor: pointer; }
+        #image-result { margin-top: 24px; }
+        #image-result img { max-width: 100%; border-radius: 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); border: 1px solid var(--border-color); }
+
+        @media (max-width: 768px) {
+            aside { width: 70px; padding: 14px 10px; align-items: center; }
+            .brand span, .menu-item span { display: none; }
+            .menu-item { justify-content: center; padding: 12px; }
+            .msg { max-width: 90%; }
+            .send-btn span { display: none; }
+            .send-btn { padding: 0 14px; }
+        }
 
         .hidden { display: none !important; }
     </style>
@@ -274,10 +285,10 @@ HTML_TEMPLATE = """
 
     <div id="login-container">
         <div class="login-card">
-            <div style="display: flex; justify-content: center; margin-bottom: 15px;">
-                <div class="ai-quantum-logo" style="width: 75px; height: 75px;">
-                    <div class="ring-mid" style="width: 50px; height: 50px;"></div>
-                    <div class="ring-inner" style="width: 32px; height: 32px;"></div>
+            <div style="display: flex; justify-content: center; margin-bottom: 16px;">
+                <div class="ai-quantum-logo" style="width: 72px; height: 72px;">
+                    <div class="ring-mid" style="width: 48px; height: 48px;"></div>
+                    <div class="ring-inner" style="width: 30px; height: 30px;"></div>
                 </div>
             </div>
             <h2>ورود به هوش مصنوعی آرین</h2>
@@ -291,8 +302,8 @@ HTML_TEMPLATE = """
     <div id="camera-modal">
         <video id="camera-stream" autoplay playsinline></video>
         <div class="camera-actions">
-            <button class="send-btn" onclick="capturePhoto()"><i class="fa-solid fa-camera"></i> ثبت عکس</button>
-            <button class="send-btn" style="background: #ef4444;" onclick="closeCamera()">بستن</button>
+            <button class="send-btn" onclick="capturePhoto()"><i class="fa-solid fa-camera"></i> <span>ثبت عکس</span></button>
+            <button class="send-btn" style="background: #ef4444;" onclick="closeCamera()"><span>بستن</span></button>
         </div>
     </div>
 
@@ -305,52 +316,47 @@ HTML_TEMPLATE = """
             <span>هوش مصنوعی آرین</span>
         </div>
         <ul class="menu-list">
-            <li class="menu-item active" onclick="switchTab('chat', this)"><i class="fa-solid fa-comments"></i> چت هوشمند با حافظه</li>
-            <li class="menu-item" onclick="switchTab('image', this)"><i class="fa-solid fa-image"></i> استودیوی رندر تصویر</li>
-            <li class="menu-item" id="install-btn" onclick="installApp()"><i class="fa-solid fa-download"></i> نصب اپلیکیشن</li>
-            <li class="menu-item" onclick="location.reload()"><i class="fa-solid fa-right-from-bracket"></i> خروج از حساب</li>
+            <li class="menu-item active" onclick="switchTab('chat', this)"><i class="fa-solid fa-comments"></i> <span>چت هوشمند با حافظه</span></li>
+            <li class="menu-item" onclick="switchTab('image', this)"><i class="fa-solid fa-image"></i> <span>استودیوی رندر تصویر</span></li>
+            <li class="menu-item" id="install-btn" onclick="installApp()"><i class="fa-solid fa-download"></i> <span>نصب اپلیکیشن</span></li>
+            <li class="menu-item" onclick="location.reload()"><i class="fa-solid fa-right-from-bracket"></i> <span>خروج از حساب</span></li>
         </ul>
     </aside>
 
     <main id="main-app" class="hidden">
         <header>
-            <div style="display: flex; align-items: center; gap: 15px;">
-                <div class="ai-quantum-logo" style="width: 38px; height: 38px;">
-                    <div class="ring-mid" style="width: 26px; height: 26px;"></div>
-                    <div class="ring-inner" style="width: 16px; height: 16px;"></div>
+            <div style="display: flex; align-items: center; gap: 14px;">
+                <div class="ai-quantum-logo" style="width: 36px; height: 36px;">
+                    <div class="ring-mid" style="width: 24px; height: 24px;"></div>
+                    <div class="ring-inner" style="width: 15px; height: 15px;"></div>
                 </div>
-                <h3 id="current-title">چت هوشمند و تحلیل</h3>
+                <h3 id="current-title" style="font-size: 16px;">چت هوشمند و تحلیل</h3>
             </div>
             <div class="user-badge"><i class="fa-solid fa-user-circle" style="color: var(--accent-color);"></i> <span id="display-name">کاربر</span></div>
         </header>
 
         <div id="chat-tab" class="content-area active">
             <div class="chat-box" id="chat-box">
-                <div class="msg bot-msg">سلام! مانیفست کامل شد. حالا با افزودن شناسه‌ی یکتا، دکمه‌ی دانلود پکیج اندروید فعال شده است. چطور کمکتان کنم؟</div>
+                <div class="msg bot-msg">سلام! الان می‌توانید چند تصویر را هم‌زمان انتخاب یا با دوربین بگیرید و بفرستید. چطور کمکتان کنم؟</div>
             </div>
             
             <div class="chat-input-wrapper">
-                <div id="preview-box" class="preview-container hidden">
-                    <div class="preview-thumb">
-                        <img id="thumb-img" src="" alt="preview">
-                        <button class="remove-btn" onclick="removeImage()">✕</button>
-                    </div>
-                </div>
+                <div id="preview-box" class="preview-container hidden"></div>
                 <div class="chat-input-area">
-                    <input type="file" id="file-input" accept="image/*" class="hidden" onchange="handleFileSelect(event)">
-                    <button class="icon-btn" title="آپلود تصویر" onclick="document.getElementById('file-input').click()"><i class="fa-solid fa-paperclip"></i></button>
+                    <input type="file" id="file-input" accept="image/*" multiple class="hidden" onchange="handleFileSelect(event)">
+                    <button class="icon-btn" title="آپلود چند تصویر" onclick="document.getElementById('file-input').click()"><i class="fa-solid fa-paperclip"></i></button>
                     <button class="icon-btn" title="دوربین" onclick="openCamera()"><i class="fa-solid fa-camera"></i></button>
                     <input type="text" id="user-msg" placeholder="پیام خود را بنویسید..." onkeypress="if(event.key === 'Enter') sendMessage()">
-                    <button class="send-btn" onclick="sendMessage()"><i class="fa-solid fa-paper-plane"></i> ارسال</button>
+                    <button class="send-btn" onclick="sendMessage()"><i class="fa-solid fa-paper-plane"></i> <span>ارسال</span></button>
                 </div>
             </div>
         </div>
 
         <div id="image-tab" class="content-area">
             <div class="image-studio">
-                <h2 style="margin-bottom: 15px;">🎨 استودیوی تولید تصویر پیشرفته</h2>
-                <p style="color: var(--text-muted); margin-bottom: 20px;">ایده تصویر خود را بنویسید تا رندر شود.</p>
-                <input type="text" id="img-prompt" placeholder="پرامپت تصویر...">
+                <h2 style="margin-bottom: 12px;">🎨 استودیوی تولید تصویر پیشرفته</h2>
+                <p style="color: var(--text-muted); margin-bottom: 20px; font-size: 14px;">ایده تصویر خود را بنویسید تا رندر شود.</p>
+                <input type="text" id="img-prompt" placeholder="پرامپت تصویر..." onkeypress="if(event.key === 'Enter') generateImage()">
                 <button onclick="generateImage()">ساخت و رندر تصویر 🖼️</button>
                 <div id="image-result"></div>
             </div>
@@ -360,7 +366,7 @@ HTML_TEMPLATE = """
     <script>
         let currentUserPhone = "";
         let currentUserName = "";
-        let selectedBase64Image = null;
+        let selectedBase64Images = [];
         let mediaStream = null;
         let deferredPrompt = null;
 
@@ -391,8 +397,8 @@ HTML_TEMPLATE = """
         }
 
         function loginUser() {
-            let name = document.getElementById("name-input").value;
-            let phone = document.getElementById("phone-input").value;
+            let name = document.getElementById("name-input").value.trim();
+            let phone = document.getElementById("phone-input").value.trim();
             if(!name || !phone) {
                 alert("لطفاً نام و شماره تلفن را وارد کنید.");
                 return;
@@ -431,23 +437,44 @@ HTML_TEMPLATE = """
             element.classList.add('active');
         }
 
-        function handleFileSelect(event) {
-            let file = event.target.files[0];
-            if(file) {
-                let reader = new FileReader();
-                reader.onload = function(e) {
-                    selectedBase64Image = e.target.result;
-                    document.getElementById("thumb-img").src = selectedBase64Image;
-                    document.getElementById("preview-box").classList.remove("hidden");
-                }
-                reader.readAsDataURL(file);
+        function renderPreviews() {
+            const previewBox = document.getElementById("preview-box");
+            previewBox.innerHTML = "";
+            if (selectedBase64Images.length === 0) {
+                previewBox.classList.add("hidden");
+                return;
             }
+            previewBox.classList.remove("hidden");
+            selectedBase64Images.forEach((imgData, idx) => {
+                const thumb = document.createElement("div");
+                thumb.className = "preview-thumb";
+                thumb.innerHTML = `<img src="${imgData}" alt="preview"><button class="remove-btn" onclick="removeImage(${idx})">✕</button>`;
+                previewBox.appendChild(thumb);
+            });
         }
 
-        function removeImage() {
-            selectedBase64Image = null;
-            document.getElementById("preview-box").classList.add("hidden");
-            document.getElementById("file-input").value = "";
+        function handleFileSelect(event) {
+            const files = Array.from(event.target.files || []);
+            files.forEach(file => {
+                if (!file.type.startsWith("image/")) return;
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    selectedBase64Images.push(e.target.result);
+                    renderPreviews();
+                };
+                reader.readAsDataURL(file);
+            });
+            event.target.value = "";
+        }
+
+        function removeImage(index) {
+            selectedBase64Images.splice(index, 1);
+            renderPreviews();
+        }
+
+        function clearAllImages() {
+            selectedBase64Images = [];
+            renderPreviews();
         }
 
         async function openCamera() {
@@ -478,9 +505,8 @@ HTML_TEMPLATE = """
             let ctx = canvas.getContext("2d");
             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
             
-            selectedBase64Image = canvas.toDataURL("image/jpeg");
-            document.getElementById("thumb-img").src = selectedBase64Image;
-            document.getElementById("preview-box").classList.remove("hidden");
+            selectedBase64Images.push(canvas.toDataURL("image/jpeg"));
+            renderPreviews();
             closeCamera();
         }
 
@@ -511,20 +537,26 @@ HTML_TEMPLATE = """
             let input = document.getElementById("user-msg");
             let chatBox = document.getElementById("chat-box");
             let text = input.value.trim();
-            if(!text && !selectedBase64Image) return;
+            if(!text && selectedBase64Images.length === 0) return;
 
-            let currentImg = selectedBase64Image;
-            let imgTagHtml = currentImg ? `<br><img src="${currentImg}">` : "";
+            let currentImgs = [...selectedBase64Images];
+            let imgsHtml = currentImgs.length > 0
+                ? `<div class="msg-images">${currentImgs.map(src => `<img src="${src}">`).join("")}</div>`
+                : "";
             
-            chatBox.innerHTML += `<div class='msg user-msg'>${text}${imgTagHtml}</div>`;
+            chatBox.innerHTML += `<div class='msg user-msg'>${text}${imgsHtml}</div>`;
             input.value = "";
-            removeImage();
+            clearAllImages();
             chatBox.scrollTop = chatBox.scrollHeight;
 
             fetch('/api/chat', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({phone: currentUserPhone, message: text, image: currentImg})
+                body: JSON.stringify({
+                    phone: currentUserPhone,
+                    message: text,
+                    images: currentImgs
+                })
             })
             .then(res => res.json())
             .then(data => {
@@ -602,8 +634,10 @@ def get_history():
 def chat_api():
     data = request.json
     phone = data.get("phone")
-    message = data.get("message")
-    img_base64 = data.get("image")
+    message = (data.get("message") or "").strip()
+    imgs_base64 = data.get("images") or []
+    if not imgs_base64 and data.get("image"):
+        imgs_base64 = [data.get("image")]
     
     try:
         conn = sqlite3.connect("database.db", check_same_thread=False)
@@ -617,16 +651,18 @@ def chat_api():
             clean_content = r[1].split("<small")[0]
             gemini_history.append({"role": g_role, "parts": [clean_content]})
             
-        pil_image = None
-        if img_base64:
-            header, encoded = img_base64.split(",", 1)
+        pil_images = []
+        for img_b64 in imgs_base64:
+            if not img_b64:
+                continue
+            encoded = img_b64.split(",", 1)[1] if "," in img_b64 else img_b64
             image_data = base64.b64decode(encoded)
-            pil_image = Image.open(io.BytesIO(image_data))
+            pil_images.append(Image.open(io.BytesIO(image_data)))
             
-        if not message and pil_image:
-            message = "این تصویر را تحلیل کن و توضیح بده:"
+        if not message and pil_images:
+            message = "این تصاویر را تحلیل کن و توضیح بده:" if len(pil_images) > 1 else "این تصویر را تحلیل کن و توضیح بده:"
             
-        reply = get_gemini_model_and_chat(gemini_history, message, pil_image)
+        reply = get_gemini_model_and_chat(gemini_history, message, pil_images)
         
         if not reply:
             reply = "⚠️ تمامی کلیدها بررسی شدند اما پاسخی دریافت نشد یا سهمیه‌ها به اتمام رسیده است."
