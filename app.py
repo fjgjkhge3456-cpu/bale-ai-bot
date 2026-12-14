@@ -84,14 +84,27 @@ def init_db():
         )
     """)
     cursor.execute("""
+        CREATE TABLE IF NOT EXISTS sessions (
+            id TEXT PRIMARY KEY,
+            phone TEXT,
+            title TEXT,
+            created_at TEXT
+        )
+    """)
+    cursor.execute("""
         CREATE TABLE IF NOT EXISTS chat_history (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             phone TEXT,
+            session_id TEXT,
             role TEXT,
             content TEXT,
             timestamp TEXT
         )
     """)
+    cursor.execute("PRAGMA table_info(chat_history)")
+    cols = [c[1] for c in cursor.fetchall()]
+    if "session_id" not in cols:
+        cursor.execute("ALTER TABLE chat_history ADD COLUMN session_id TEXT DEFAULT 'default'")
     conn.commit()
     conn.close()
 
@@ -104,7 +117,7 @@ MANIFEST_JSON = {
     "start_url": "/",
     "id": "com.arian.chat",
     "display": "standalone",
-    "background_color": "#0b1120",
+    "background_color": "#090d16",
     "theme_color": "#6366f1",
     "description": "سامانه هوش مصنوعی پیشرفته با قابلیت حافظه، چت و رندر تصویر",
     "icons": [],
@@ -119,17 +132,42 @@ def manifest():
 @app.route("/sw.js")
 def service_worker():
     sw_code = """
+    const CACHE_NAME = 'arian-chat-v2';
     self.addEventListener('install', (e) => {
+        e.waitUntil(
+            caches.open(CACHE_NAME).then((cache) => cache.addAll(['/']).catch(() => {}))
+        );
         self.skipWaiting();
     });
     self.addEventListener('activate', (e) => {
-        e.waitUntil(clients.claim());
+        e.waitUntil(
+            caches.keys().then((keys) => Promise.all(
+                keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
+            )).then(() => clients.claim())
+        );
     });
     self.addEventListener('fetch', (e) => {
         if (e.request.method !== 'GET') return;
-        e.respondWith(
-            fetch(e.request).catch(() => caches.match(e.request).then((r) => r || Response.error()))
-        );
+        const url = new URL(e.request.url);
+        if (url.origin === location.origin && url.pathname === '/') {
+            e.respondWith(
+                fetch(e.request).then((res) => {
+                    const copy = res.clone();
+                    caches.open(CACHE_NAME).then((c) => c.put(e.request, copy)).catch(() => {});
+                    return res;
+                }).catch(() => caches.match(e.request).then((r) => r || Response.error()))
+            );
+            return;
+        }
+        if (url.hostname.includes('cdnjs.cloudflare.com') || url.hostname.includes('cdn.jsdelivr.net')) {
+            e.respondWith(
+                caches.match(e.request).then((cached) => cached || fetch(e.request).then((res) => {
+                    const copy = res.clone();
+                    caches.open(CACHE_NAME).then((c) => c.put(e.request, copy)).catch(() => {});
+                    return res;
+                }).catch(() => Response.error()))
+            );
+        }
     });
     """
     return app.response_class(sw_code, mimetype="application/javascript")
@@ -144,9 +182,11 @@ HTML_TEMPLATE = """
     <title>هوش مصنوعی پیشرفته آرین</title>
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#6366f1">
+    <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <link href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" rel="stylesheet" media="print" onload="this.media='all'">
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js" defer></script>
     <style>
         :root {
             --bg-color: #090d16;
@@ -183,7 +223,7 @@ HTML_TEMPLATE = """
             display: flex; justify-content: center; align-items: center; z-index: 1000; padding: 16px;
         }
         .login-card {
-            background: var(--card-bg); padding: 38px 32px; border-radius: 22px; width: 100%; max-width: 420px;
+            background: var(--card-bg); padding: 36px 30px; border-radius: 22px; width: 100%; max-width: 420px;
             box-shadow: 0 20px 45px rgba(0,0,0,0.55); border: 1px solid var(--border-color); text-align: center;
         }
         .login-card h2 { margin-bottom: 10px; color: var(--text-main); font-size: 22px; }
@@ -198,107 +238,139 @@ HTML_TEMPLATE = """
         }
 
         aside {
-            width: 275px; background: var(--sidebar-bg); border-left: 1px solid var(--border-color);
-            display: flex; flex-direction: column; padding: 20px 16px; flex-shrink: 0;
+            width: 285px; background: var(--sidebar-bg); border-left: 1px solid var(--border-color);
+            display: flex; flex-direction: column; padding: 18px 14px; flex-shrink: 0;
         }
-        .brand { font-size: 17px; font-weight: 800; color: var(--text-main); margin-bottom: 22px; display: flex; align-items: center; gap: 12px; padding: 0 6px; }
+        .brand { font-size: 16.5px; font-weight: 800; color: var(--text-main); margin-bottom: 14px; display: flex; align-items: center; gap: 10px; padding: 0 4px; }
         .ai-quantum-logo {
-            width: 42px; height: 42px;
+            width: 40px; height: 40px;
             background: radial-gradient(circle, #3b82f6 0%, #1e1b4b 85%);
-            border-radius: 13px; display: flex; align-items: center; justify-content: center;
-            box-shadow: 0 0 20px rgba(59, 130, 246, 0.65); border: 1.5px solid #a855f7;
-            position: relative; overflow: hidden; flex-shrink: 0;
+            border-radius: 12px; display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 0 18px rgba(59, 130, 246, 0.6); border: 1.5px solid #a855f7;
+            position: relative; flex-shrink: 0;
         }
         .ai-quantum-logo::after {
             content: ''; position: absolute; width: 8px; height: 8px;
-            background: #ffffff; border-radius: 50%; box-shadow: 0 0 12px #ffffff;
+            background: #ffffff; border-radius: 50%; box-shadow: 0 0 10px #ffffff;
         }
 
-        .menu-list { list-style: none; display: flex; flex-direction: column; gap: 7px; flex-grow: 1; }
+        .new-chat-btn {
+            width: 100%; padding: 11px 14px; background: var(--accent-color); color: white; border: none;
+            border-radius: 12px; font-size: 13.5px; font-weight: bold; cursor: pointer;
+            display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 12px;
+        }
+        .new-chat-btn:hover { background: var(--accent-hover); }
+
+        .sessions-list {
+            display: flex; flex-direction: column; gap: 5px; max-height: 170px; overflow-y: auto; margin-bottom: 10px; padding-left: 2px;
+        }
+        .session-item {
+            padding: 9px 11px; border-radius: 10px; background: var(--input-bg); border: 1px solid transparent;
+            color: var(--text-muted); font-size: 12.5px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        }
+        .session-item.active { border-color: var(--accent-color); color: var(--text-main); background: var(--accent-soft); }
+        .session-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+        .session-del { background: transparent; border: none; color: var(--text-muted); cursor: pointer; font-size: 11px; padding: 2px 4px; }
+        .session-del:hover { color: #ef4444; }
+
+        .menu-list { list-style: none; display: flex; flex-direction: column; gap: 6px; flex-grow: 1; }
         .menu-item {
-            padding: 12px 14px; border-radius: 12px; cursor: pointer; display: flex; align-items: center; gap: 12px;
-            color: var(--text-muted); font-size: 14px; font-weight: 500;
+            padding: 11px 13px; border-radius: 12px; cursor: pointer; display: flex; align-items: center; gap: 11px;
+            color: var(--text-muted); font-size: 13.5px; font-weight: 500;
         }
         .menu-item:hover { background: var(--accent-soft); color: var(--text-main); }
         .menu-item.active { background: var(--accent-color); color: white; }
-        .menu-divider { height: 1px; background: var(--border-color); margin: 8px 0; }
+        .menu-divider { height: 1px; background: var(--border-color); margin: 6px 0; }
 
         .stats-card {
             background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 14px;
-            padding: 12px; margin-bottom: 10px; font-size: 12.5px; color: var(--text-muted);
+            padding: 11px; margin-bottom: 8px; font-size: 12px; color: var(--text-muted);
         }
-        .stats-row { display: flex; justify-content: space-between; margin-top: 6px; color: var(--text-main); font-weight: 600; }
+        .stats-row { display: flex; justify-content: space-between; margin-top: 5px; color: var(--text-main); font-weight: 600; }
 
         main { flex-grow: 1; display: flex; flex-direction: column; height: 100%; background: var(--bg-color); min-width: 0; }
         header {
-            padding: 14px 22px; border-bottom: 1px solid var(--border-color); display: flex;
-            justify-content: space-between; align-items: center; gap: 12px; background: var(--sidebar-bg);
+            padding: 12px 20px; border-bottom: 1px solid var(--border-color); display: flex;
+            justify-content: space-between; align-items: center; gap: 10px; background: var(--sidebar-bg);
         }
-        .header-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .header-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .search-input {
+            background: var(--input-bg); color: var(--text-main); border: 1px solid var(--border-color);
+            padding: 7px 12px; border-radius: 10px; font-size: 12.5px; outline: none; width: 150px;
+        }
+        .search-input:focus { border-color: var(--accent-color); width: 185px; }
         .mode-select {
             background: var(--input-bg); color: var(--text-main); border: 1px solid var(--border-color);
-            padding: 8px 12px; border-radius: 10px; font-size: 13px; outline: none;
+            padding: 7px 10px; border-radius: 10px; font-size: 12.5px; outline: none;
         }
         .header-icon-btn {
             background: var(--input-bg); color: var(--text-main); border: 1px solid var(--border-color);
-            width: 38px; height: 38px; border-radius: 10px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+            width: 36px; height: 36px; border-radius: 10px; cursor: pointer; display: flex; align-items: center; justify-content: center;
         }
-        .user-badge { background: var(--input-bg); padding: 7px 14px; border-radius: 20px; font-size: 13px; border: 1px solid var(--border-color); display: flex; align-items: center; gap: 8px; }
+        .user-badge { background: var(--input-bg); padding: 6px 12px; border-radius: 20px; font-size: 12.5px; border: 1px solid var(--border-color); display: flex; align-items: center; gap: 7px; }
 
         .content-area { flex-grow: 1; display: none; overflow: hidden; }
         .content-area.active { display: flex; flex-direction: column; }
 
-        .chat-box { flex-grow: 1; overflow-y: auto; padding: 22px; display: flex; flex-direction: column; gap: 16px; }
-        .welcome-box { max-width: 680px; margin: auto; text-align: center; padding: 24px; }
-        .welcome-box h2 { font-size: 22px; margin-bottom: 8px; }
-        .welcome-box p { color: var(--text-muted); font-size: 14px; margin-bottom: 22px; }
+        .chat-box { flex-grow: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 15px; }
+        .welcome-box { max-width: 680px; margin: auto; text-align: center; padding: 20px; }
+        .welcome-box h2 { font-size: 21px; margin-bottom: 8px; }
+        .welcome-box p { color: var(--text-muted); font-size: 13.5px; margin-bottom: 20px; }
         .quick-prompts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; text-align: right; }
         .prompt-chip {
-            background: var(--sidebar-bg); border: 1px solid var(--border-color); padding: 13px 15px;
-            border-radius: 14px; cursor: pointer; font-size: 13.5px; color: var(--text-main);
+            background: var(--sidebar-bg); border: 1px solid var(--border-color); padding: 12px 14px;
+            border-radius: 14px; cursor: pointer; font-size: 13px; color: var(--text-main);
             display: flex; align-items: center; gap: 10px;
         }
         .prompt-chip:hover { border-color: var(--accent-color); background: var(--accent-soft); }
-        .prompt-chip i { color: var(--accent-color); font-size: 16px; }
+        .prompt-chip i { color: var(--accent-color); font-size: 15px; }
 
         .msg-wrapper { display: flex; flex-direction: column; max-width: 80%; }
         .msg-wrapper.user { align-self: flex-start; }
         .msg-wrapper.bot { align-self: flex-end; }
-        .msg { padding: 14px 18px; border-radius: 16px; line-height: 1.75; font-size: 14.5px; word-wrap: break-word; }
+        .msg { padding: 13px 17px; border-radius: 16px; line-height: 1.75; font-size: 14.5px; word-wrap: break-word; }
         .user-msg { background: linear-gradient(135deg, #6366f1, #4f46e5); color: white; border-bottom-left-radius: 4px; }
         .bot-msg { background: var(--bot-bubble); color: var(--text-main); border-bottom-right-radius: 4px; border: 1px solid var(--border-color); }
 
-        .msg-actions { display: flex; gap: 6px; margin-top: 5px; opacity: 0.8; }
+        .bot-msg pre {
+            background: #070b14; color: #e2e8f0; padding: 11px 13px; border-radius: 10px;
+            overflow-x: auto; direction: ltr; text-align: left; margin: 8px 0; font-size: 13px; border: 1px solid #1e293b;
+        }
+        .bot-msg code { font-family: Consolas, monospace; background: rgba(99, 102, 241, 0.15); padding: 2px 5px; border-radius: 5px; font-size: 12.5px; }
+        .bot-msg pre code { background: transparent; padding: 0; }
+
+        .msg-actions { display: flex; gap: 6px; margin-top: 4px; opacity: 0.85; }
         .msg-actions button {
             background: transparent; border: none; color: var(--text-muted); font-size: 12px; cursor: pointer;
             padding: 3px 7px; border-radius: 6px; display: flex; align-items: center; gap: 4px;
         }
+        .msg-actions button:hover { background: var(--accent-soft); color: var(--accent-color); }
 
         .msg-images { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
         .msg-images img { max-width: 175px; max-height: 175px; object-fit: cover; border-radius: 10px; }
 
-        .chat-input-wrapper { background: var(--sidebar-bg); border-top: 1px solid var(--border-color); padding: 14px 20px; }
-        .preview-container { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; align-items: center; }
-        .preview-thumb { position: relative; width: 66px; height: 66px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border-color); }
+        .chat-input-wrapper { background: var(--sidebar-bg); border-top: 1px solid var(--border-color); padding: 12px 18px; }
+        .preview-container { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; align-items: center; }
+        .preview-thumb { position: relative; width: 64px; height: 64px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border-color); }
         .preview-thumb img { width: 100%; height: 100%; object-fit: cover; }
         .preview-thumb .remove-btn {
             position: absolute; top: 3px; right: 3px; background: rgba(15, 23, 42, 0.85); color: white;
             border: none; border-radius: 50%; width: 20px; height: 20px; font-size: 11px; cursor: pointer;
         }
 
-        .chat-input-area { display: flex; gap: 9px; align-items: flex-end; }
+        .chat-input-area { display: flex; gap: 8px; align-items: flex-end; }
         .chat-input-area textarea {
-            flex-grow: 1; padding: 12px 15px; background: var(--input-bg); border: 1px solid var(--border-color);
+            flex-grow: 1; padding: 11px 14px; background: var(--input-bg); border: 1px solid var(--border-color);
             border-radius: 12px; color: var(--text-main); font-size: 14.5px; outline: none; resize: none;
-            min-height: 46px; max-height: 130px; line-height: 1.5;
+            min-height: 44px; max-height: 130px; line-height: 1.5;
         }
         .icon-btn {
-            background: var(--input-bg); color: var(--text-main); border: 1px solid var(--border-color); width: 46px; height: 46px;
-            border-radius: 12px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 17px; flex-shrink: 0;
+            background: var(--input-bg); color: var(--text-main); border: 1px solid var(--border-color); width: 44px; height: 44px;
+            border-radius: 12px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0;
         }
         .send-btn {
-            padding: 0 22px; height: 46px; background: linear-gradient(135deg, #6366f1, #4f46e5); color: white; border: none;
-            border-radius: 12px; cursor: pointer; font-weight: bold; display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+            padding: 0 20px; height: 44px; background: linear-gradient(135deg, #6366f1, #4f46e5); color: white; border: none;
+            border-radius: 12px; cursor: pointer; font-weight: bold; display: flex; align-items: center; gap: 7px; flex-shrink: 0;
         }
 
         #install-btn { background: linear-gradient(135deg, #10b981, #059669); color: white; }
@@ -307,31 +379,34 @@ HTML_TEMPLATE = """
         #camera-modal video { width: 100%; max-width: 500px; border-radius: 16px; }
         .camera-actions { margin-top: 16px; display: flex; gap: 12px; }
 
-        .image-studio { text-align: center; max-width: 680px; margin: 24px auto; width: 100%; padding: 0 20px; overflow-y: auto; }
-        .studio-card { background: var(--sidebar-bg); border: 1px solid var(--border-color); border-radius: 18px; padding: 24px; }
-        .studio-card input { width: 100%; padding: 14px; background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 12px; color: var(--text-main); margin-bottom: 14px; outline: none; }
-        .style-pills { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 16px; }
+        .image-studio { text-align: center; max-width: 740px; margin: 20px auto; width: 100%; padding: 0 18px; overflow-y: auto; }
+        .studio-card { background: var(--sidebar-bg); border: 1px solid var(--border-color); border-radius: 18px; padding: 22px; }
+        .studio-card input { width: 100%; padding: 13px; background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 12px; color: var(--text-main); margin-bottom: 12px; outline: none; }
+        .style-pills { display: flex; flex-wrap: wrap; gap: 7px; justify-content: center; margin-bottom: 12px; }
         .style-pill {
             background: var(--input-bg); border: 1px solid var(--border-color); color: var(--text-muted);
-            padding: 7px 14px; border-radius: 20px; font-size: 13px; cursor: pointer;
+            padding: 6px 12px; border-radius: 20px; font-size: 12.5px; cursor: pointer;
         }
         .style-pill.active, .style-pill:hover { background: var(--accent-color); color: white; border-color: var(--accent-color); }
-        .studio-btn { width: 100%; padding: 14px; background: linear-gradient(135deg, #6366f1, #4f46e5); color: white; border: none; border-radius: 12px; font-weight: bold; font-size: 15px; cursor: pointer; }
-        #image-result { margin-top: 22px; }
+        .studio-btn { width: 100%; padding: 13px; background: linear-gradient(135deg, #6366f1, #4f46e5); color: white; border: none; border-radius: 12px; font-weight: bold; font-size: 15px; cursor: pointer; }
+        #image-result { margin-top: 20px; }
         #image-result img { max-width: 100%; border-radius: 16px; }
         .download-img-btn {
-            display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 20px;
-            background: #10b981; color: white; text-decoration: none; border-radius: 10px; font-size: 14px; font-weight: bold;
+            display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 9px 18px;
+            background: #10b981; color: white; text-decoration: none; border-radius: 10px; font-size: 13.5px; font-weight: bold;
         }
+        .gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin-top: 18px; }
+        .gallery-grid img { width: 100%; height: 120px; object-fit: cover; border-radius: 10px; cursor: pointer; border: 1px solid var(--border-color); }
 
         @media (max-width: 768px) {
-            aside { width: 68px; padding: 14px 8px; align-items: center; }
-            .brand span, .menu-item span, .stats-card { display: none; }
-            .menu-item { justify-content: center; padding: 12px; }
+            aside { width: 66px; padding: 14px 8px; align-items: center; }
+            .brand span, .menu-item span, .stats-card, .sessions-list, .new-chat-btn span { display: none; }
+            .new-chat-btn { padding: 10px; }
+            .menu-item { justify-content: center; padding: 11px; }
             .msg-wrapper { max-width: 92%; }
             .send-btn span { display: none; }
-            .send-btn { padding: 0 14px; }
-            .user-badge span { display: none; }
+            .send-btn { padding: 0 13px; }
+            .user-badge span, .search-input { display: none; }
         }
 
         .hidden { display: none !important; }
@@ -341,11 +416,11 @@ HTML_TEMPLATE = """
 
     <div id="login-container">
         <div class="login-card">
-            <div style="display: flex; justify-content: center; margin-bottom: 16px;">
-                <div class="ai-quantum-logo" style="width: 72px; height: 72px;"></div>
+            <div style="display: flex; justify-content: center; margin-bottom: 14px;">
+                <div class="ai-quantum-logo" style="width: 68px; height: 68px;"></div>
             </div>
             <h2>ورود به هوش مصنوعی آرین</h2>
-            <p style="color: var(--text-muted); margin-bottom: 20px; font-size: 13.5px;">نام و شماره تلفن خود را وارد کنید</p>
+            <p style="color: var(--text-muted); margin-bottom: 18px; font-size: 13.5px;">نام و شماره تلفن خود را وارد کنید</p>
             <input type="text" id="name-input" placeholder="نام و نام خانوادگی">
             <input type="text" id="phone-input" placeholder="شماره تلفن (مثلا 09123456789)">
             <button type="button" id="login-submit-btn">ورود به سامانه 🚀</button>
@@ -365,11 +440,15 @@ HTML_TEMPLATE = """
             <div class="ai-quantum-logo"></div>
             <span>هوش مصنوعی آرین</span>
         </div>
+        <button type="button" class="new-chat-btn" onclick="createNewSession()">
+            <i class="fa-solid fa-plus"></i> <span>گفتگوی جدید</span>
+        </button>
+        <div class="sessions-list" id="sessions-list"></div>
         <ul class="menu-list">
-            <li class="menu-item active" onclick="switchTab('chat', this)"><i class="fa-solid fa-comments"></i> <span>چت هوشمند</span></li>
-            <li class="menu-item" onclick="switchTab('image', this)"><i class="fa-solid fa-wand-magic-sparkles"></i> <span>استودیوی تصویر</span></li>
+            <li class="menu-item active" id="nav-chat" onclick="switchTab('chat', this)"><i class="fa-solid fa-comments"></i> <span>چت هوشمند</span></li>
+            <li class="menu-item" id="nav-image" onclick="switchTab('image', this)"><i class="fa-solid fa-wand-magic-sparkles"></i> <span>استودیوی تصویر</span></li>
             <div class="menu-divider"></div>
-            <li class="menu-item" onclick="clearChatHistory()"><i class="fa-solid fa-trash-can"></i> <span>پاک کردن تاریخچه چت</span></li>
+            <li class="menu-item" onclick="clearChatHistory()"><i class="fa-solid fa-trash-can"></i> <span>پاک کردن این گفتگو</span></li>
             <li class="menu-item" id="install-btn" onclick="installApp()"><i class="fa-solid fa-download"></i> <span>نصب اپلیکیشن</span></li>
         </ul>
         <div class="stats-card">
@@ -382,17 +461,18 @@ HTML_TEMPLATE = """
 
     <main id="main-app" class="hidden">
         <header>
-            <div style="display: flex; align-items: center; gap: 12px;">
-                <h3 id="current-title" style="font-size: 16px;">چت هوشمند و تحلیل</h3>
+            <div style="display: flex; align-items: center; gap: 10px;">
+                <h3 id="current-title" style="font-size: 15.5px;">چت هوشمند و تحلیل</h3>
             </div>
             <div class="header-controls">
+                <input type="text" id="chat-search" class="search-input" placeholder="جستجو در چت..." oninput="filterMessages()">
                 <select id="ai-mode" class="mode-select">
                     <option value="general">🧠 دستیار همه‌کاره</option>
                     <option value="coder">💻 برنامه‌نویس حرفه‌ای</option>
                     <option value="teacher">📚 معلم و توضیح ساده</option>
                     <option value="creative">✨ ایده‌پرداز و نویسنده</option>
                 </select>
-                <button type="button" class="header-icon-btn" onclick="toggleTheme()"><i id="theme-icon" class="fa-solid fa-sun"></i></button>
+                <button type="button" class="header-icon-btn" onclick="toggleTheme()" title="تغییر تم"><i id="theme-icon" class="fa-solid fa-sun"></i></button>
                 <div class="user-badge"><i class="fa-solid fa-user-circle" style="color: var(--accent-color);"></i> <span id="display-name">کاربر</span></div>
             </div>
         </header>
@@ -401,7 +481,7 @@ HTML_TEMPLATE = """
             <div class="chat-box" id="chat-box">
                 <div class="welcome-box" id="welcome-box">
                     <h2>سلام! چطور می‌توانم کمکتان کنم؟</h2>
-                    <p>می‌توانید چند عکس بفرستید، با صدا تایپ کنید یا از پیشنهادهای زیر شروع کنید:</p>
+                    <p>چند عکس بفرستید، با صدا تایپ کنید یا از پیشنهادهای زیر شروع کنید:</p>
                     <div class="quick-prompts">
                         <div class="prompt-chip" onclick="useQuickPrompt('این تصاویر را با هم مقایسه کن و نکات مهمشان را بگو.')">
                             <i class="fa-solid fa-images"></i><span>مقایسه و تحلیل چند تصویر</span>
@@ -435,8 +515,8 @@ HTML_TEMPLATE = """
         <div id="image-tab" class="content-area">
             <div class="image-studio">
                 <div class="studio-card">
-                    <h2 style="margin-bottom: 8px; font-size: 20px;">🎨 استودیوی تولید تصویر پیشرفته</h2>
-                    <p style="color: var(--text-muted); margin-bottom: 18px; font-size: 13.5px;">ایده خود را به فارسی بنویسید و سبک دلخواه را انتخاب کنید:</p>
+                    <h2 style="margin-bottom: 8px; font-size: 19px;">🎨 استودیوی تولید تصویر پیشرفته</h2>
+                    <p style="color: var(--text-muted); margin-bottom: 14px; font-size: 13px;">ایده را به فارسی بنویسید، سبک و نسبت تصویر را انتخاب کنید:</p>
                     <input type="text" id="img-prompt" placeholder="مثلاً: یک فضانورد ایرانی روی مریخ در غروب آفتاب...">
                     <div class="style-pills" id="style-pills">
                         <div class="style-pill active" data-style="photorealistic, ultra detailed, 8k, cinematic lighting" onclick="selectStyle(this)">واقع‌گرایانه</div>
@@ -445,8 +525,14 @@ HTML_TEMPLATE = """
                         <div class="style-pill" data-style="cyberpunk, neon lights, futuristic city, sci-fi" onclick="selectStyle(this)">سایبرپانک</div>
                         <div class="style-pill" data-style="digital oil painting, artistic brushstrokes, masterpiece" onclick="selectStyle(this)">نقاشی دیجیتال</div>
                     </div>
+                    <div class="style-pills" id="ratio-pills">
+                        <div class="style-pill active" data-w="1024" data-h="1024" onclick="selectRatio(this)">مربعی (1:1)</div>
+                        <div class="style-pill" data-w="768" data-h="1280" onclick="selectRatio(this)">عمودی / استوری</div>
+                        <div class="style-pill" data-w="1280" data-h="768" onclick="selectRatio(this)">افقی / والپیپر</div>
+                    </div>
                     <button type="button" class="studio-btn" onclick="generateImage()">ساخت و رندر تصویر 🖼️</button>
                     <div id="image-result"></div>
+                    <div class="gallery-grid" id="image-gallery"></div>
                 </div>
             </div>
         </div>
@@ -455,10 +541,13 @@ HTML_TEMPLATE = """
     <script>
         let currentUserPhone = "";
         let currentUserName = "";
+        let currentSessionId = "default";
         let selectedBase64Images = [];
         let mediaStream = null;
         let deferredPrompt = null;
         let selectedImgStyle = "photorealistic, ultra detailed, 8k, cinematic lighting";
+        let selectedImgW = 1024;
+        let selectedImgH = 1024;
         let recognition = null;
         let isRecording = false;
 
@@ -471,7 +560,7 @@ HTML_TEMPLATE = """
             document.getElementById("login-container").classList.add("hidden");
             document.getElementById("sidebar").classList.remove("hidden");
             document.getElementById("main-app").classList.remove("hidden");
-            loadChatHistory();
+            loadSessions();
         }
 
         function loginUser() {
@@ -518,9 +607,7 @@ HTML_TEMPLATE = """
         function installApp() {
             if (deferredPrompt) {
                 deferredPrompt.prompt();
-                deferredPrompt.userChoice.then(() => {
-                    deferredPrompt = null;
-                });
+                deferredPrompt.userChoice.then(() => { deferredPrompt = null; });
             } else {
                 alert("برای نصب روی موبایل: از منوی سه نقطه مرورگر گوشی گزینه Install app یا Add to Home screen را بزنید.");
             }
@@ -552,9 +639,16 @@ HTML_TEMPLATE = """
         }
 
         function selectStyle(el) {
-            document.querySelectorAll(".style-pill").forEach((p) => p.classList.remove("active"));
+            document.querySelectorAll("#style-pills .style-pill").forEach((p) => p.classList.remove("active"));
             el.classList.add("active");
             selectedImgStyle = el.getAttribute("data-style");
+        }
+
+        function selectRatio(el) {
+            document.querySelectorAll("#ratio-pills .style-pill").forEach((p) => p.classList.remove("active"));
+            el.classList.add("active");
+            selectedImgW = parseInt(el.getAttribute("data-w"), 10) || 1024;
+            selectedImgH = parseInt(el.getAttribute("data-h"), 10) || 1024;
         }
 
         function toggleVoiceInput() {
@@ -601,6 +695,30 @@ HTML_TEMPLATE = """
             if (element) element.classList.add("active");
         }
 
+        function compressImageDataUrl(dataUrl, callback) {
+            const img = new Image();
+            img.onload = () => {
+                const maxSide = 1280;
+                let w = img.width;
+                let h = img.height;
+                if (w > maxSide || h > maxSide) {
+                    if (w > h) {
+                        h = Math.round((h * maxSide) / w);
+                        w = maxSide;
+                    } else {
+                        w = Math.round((w * maxSide) / h);
+                        h = maxSide;
+                    }
+                }
+                const canvas = document.createElement("canvas");
+                canvas.width = w;
+                canvas.height = h;
+                canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+                callback(canvas.toDataURL("image/jpeg", 0.82));
+            };
+            img.src = dataUrl;
+        }
+
         function renderPreviews() {
             const previewBox = document.getElementById("preview-box");
             previewBox.innerHTML = "";
@@ -623,8 +741,10 @@ HTML_TEMPLATE = """
                 if (!file.type.startsWith("image/")) return;
                 const reader = new FileReader();
                 reader.onload = (e) => {
-                    selectedBase64Images.push(e.target.result);
-                    renderPreviews();
+                    compressImageDataUrl(e.target.result, (compressed) => {
+                        selectedBase64Images.push(compressed);
+                        renderPreviews();
+                    });
                 };
                 reader.readAsDataURL(file);
             });
@@ -667,8 +787,10 @@ HTML_TEMPLATE = """
             canvas.width = video.videoWidth;
             canvas.height = video.videoHeight;
             canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
-            selectedBase64Images.push(canvas.toDataURL("image/jpeg"));
-            renderPreviews();
+            compressImageDataUrl(canvas.toDataURL("image/jpeg", 0.85), (compressed) => {
+                selectedBase64Images.push(compressed);
+                renderPreviews();
+            });
             closeCamera();
         }
 
@@ -680,6 +802,15 @@ HTML_TEMPLATE = """
             return parsed + footerTag;
         }
 
+        function speakText(text) {
+            if (!("speechSynthesis" in window)) return;
+            window.speechSynthesis.cancel();
+            const clean = text.replace(/⚙️.*$/g, "").trim();
+            const utter = new SpeechSynthesisUtterance(clean);
+            utter.lang = "fa-IR";
+            window.speechSynthesis.speak(utter);
+        }
+
         function appendBotMessage(chatBox, rawReply) {
             const wrapper = document.createElement("div");
             wrapper.className = "msg-wrapper bot";
@@ -689,30 +820,116 @@ HTML_TEMPLATE = """
 
             const actions = document.createElement("div");
             actions.className = "msg-actions";
+
             const copyBtn = document.createElement("button");
             copyBtn.type = "button";
-            copyBtn.innerHTML = '<i class="fa-regular fa-copy"></i> کپی متن';
+            copyBtn.innerHTML = '<i class="fa-regular fa-copy"></i> کپی';
             copyBtn.onclick = () => {
                 navigator.clipboard.writeText(msgDiv.innerText);
                 copyBtn.innerHTML = '<i class="fa-solid fa-check"></i> کپی شد';
             };
-            actions.appendChild(copyBtn);
 
+            const speakBtn = document.createElement("button");
+            speakBtn.type = "button";
+            speakBtn.innerHTML = '<i class="fa-solid fa-volume-high"></i> خواندن';
+            speakBtn.onclick = () => speakText(msgDiv.innerText);
+
+            actions.appendChild(copyBtn);
+            actions.appendChild(speakBtn);
             wrapper.appendChild(msgDiv);
             wrapper.appendChild(actions);
             chatBox.appendChild(wrapper);
         }
 
-        function loadChatHistory() {
-            fetch("/api/get_history", {
+        function renderSessions(sessions) {
+            const list = document.getElementById("sessions-list");
+            list.innerHTML = "";
+            sessions.forEach((s) => {
+                const item = document.createElement("div");
+                item.className = "session-item" + (s.id === currentSessionId ? " active" : "");
+                item.innerHTML = `<span class="session-title" onclick="selectSession('${s.id}')">${s.title}</span><button type="button" class="session-del" title="حذف" onclick="deleteSession('${s.id}', event)">✕</button>`;
+                list.appendChild(item);
+            });
+        }
+
+        function loadSessions() {
+            fetch("/api/sessions", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ phone: currentUserPhone })
             })
             .then((res) => res.json())
             .then((data) => {
+                if (data && Array.isArray(data.sessions) && data.sessions.length > 0) {
+                    currentSessionId = data.sessions[0].id;
+                    renderSessions(data.sessions);
+                } else {
+                    currentSessionId = "default";
+                    renderSessions([{ id: "default", title: "گفتگوی اول" }]);
+                }
+                loadChatHistory();
+            })
+            .catch(() => {
+                currentSessionId = "default";
+                loadChatHistory();
+            });
+        }
+
+        function createNewSession() {
+            const newId = "chat-" + Date.now();
+            fetch("/api/sessions/create", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ phone: currentUserPhone, session_id: newId, title: "گفتگوی جدید" })
+            })
+            .then(() => {
+                currentSessionId = newId;
+                switchTab("chat", document.getElementById("nav-chat"));
+                loadSessions();
+            });
+        }
+
+        function selectSession(sid) {
+            currentSessionId = sid;
+            switchTab("chat", document.getElementById("nav-chat"));
+            loadSessions();
+        }
+
+        function deleteSession(sid, ev) {
+            ev.stopPropagation();
+            fetch("/api/sessions/delete", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ phone: currentUserPhone, session_id: sid })
+            })
+            .then(() => {
+                if (currentSessionId === sid) currentSessionId = "default";
+                loadSessions();
+            });
+        }
+
+        function filterMessages() {
+            const q = (document.getElementById("chat-search").value || "").trim().toLowerCase();
+            document.querySelectorAll("#chat-box .msg-wrapper").forEach((w) => {
+                if (!q) {
+                    w.classList.remove("hidden");
+                } else {
+                    const txt = (w.innerText || "").toLowerCase();
+                    w.classList.toggle("hidden", !txt.includes(q));
+                }
+            });
+        }
+
+        function loadChatHistory() {
+            fetch("/api/get_history", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ phone: currentUserPhone, session_id: currentSessionId })
+            })
+            .then((res) => res.json())
+            .then((data) => {
+                const chatBox = document.getElementById("chat-box");
                 if (data && data.status === "success" && Array.isArray(data.history) && data.history.length > 0) {
-                    const chatBox = document.getElementById("chat-box");
                     chatBox.innerHTML = "";
                     data.history.forEach((item) => {
                         if (item.role === "user") {
@@ -722,6 +939,26 @@ HTML_TEMPLATE = """
                         }
                     });
                     chatBox.scrollTop = chatBox.scrollHeight;
+                } else {
+                    chatBox.innerHTML = `
+                        <div class="welcome-box" id="welcome-box">
+                            <h2>سلام! چطور می‌توانم کمکتان کنم؟</h2>
+                            <p>چند عکس بفرستید، با صدا تایپ کنید یا از پیشنهادهای زیر شروع کنید:</p>
+                            <div class="quick-prompts">
+                                <div class="prompt-chip" onclick="useQuickPrompt('این تصاویر را با هم مقایسه کن و نکات مهمشان را بگو.')">
+                                    <i class="fa-solid fa-images"></i><span>مقایسه و تحلیل چند تصویر</span>
+                                </div>
+                                <div class="prompt-chip" onclick="useQuickPrompt('یک ایده خلاقانه برای کسب‌وکار یا تولید محتوا به من بده.')">
+                                    <i class="fa-solid fa-lightbulb"></i><span>ایده‌پردازی خلاقانه</span>
+                                </div>
+                                <div class="prompt-chip" onclick="useQuickPrompt('این متن یا کد را بررسی کن و نسخه بهینه‌ترش را بنویس:')">
+                                    <i class="fa-solid fa-code"></i><span>بررسی و اصلاح کد یا متن</span>
+                                </div>
+                                <div class="prompt-chip" onclick="useQuickPrompt('یک برنامه روزانه منظم برای مطالعه و کار به من پیشنهاد بده.')">
+                                    <i class="fa-solid fa-calendar-check"></i><span>برنامه‌ریزی روزانه</span>
+                                </div>
+                            </div>
+                        </div>`;
                 }
             })
             .catch(() => {});
@@ -731,11 +968,9 @@ HTML_TEMPLATE = """
             fetch("/api/clear_history", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ phone: currentUserPhone })
+                body: JSON.stringify({ phone: currentUserPhone, session_id: currentSessionId })
             })
-            .then(() => {
-                document.getElementById("chat-box").innerHTML = `<div class="msg-wrapper bot"><div class="msg bot-msg">تاریخچه پاک شد.</div></div>`;
-            })
+            .then(() => loadChatHistory())
             .catch(() => {});
         }
 
@@ -756,7 +991,7 @@ HTML_TEMPLATE = """
             const safeText = text.split(String.fromCharCode(10)).join("<br>");
             chatBox.innerHTML += `<div class="msg-wrapper user"><div class="msg user-msg">${safeText}${imgsHtml}</div></div>`;
             input.value = "";
-            input.style.height = "46px";
+            input.style.height = "44px";
             clearAllImages();
 
             const typingId = "typing-" + Date.now();
@@ -768,6 +1003,7 @@ HTML_TEMPLATE = """
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     phone: currentUserPhone,
+                    session_id: currentSessionId,
                     message: text,
                     images: currentImgs,
                     mode: document.getElementById("ai-mode").value
@@ -783,6 +1019,7 @@ HTML_TEMPLATE = """
                     const statEl = document.getElementById("stat-texts");
                     statEl.innerText = parseInt(statEl.innerText || "0", 10) + 1;
                     chatBox.scrollTop = chatBox.scrollHeight;
+                    loadSessions();
                 } else {
                     chatBox.innerHTML += `<div class="msg-wrapper bot"><div class="msg bot-msg" style="color: #f87171;">خطا: ${(data && data.message) || "نامشخص"}</div></div>`;
                 }
@@ -803,7 +1040,13 @@ HTML_TEMPLATE = """
             fetch("/api/image", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ prompt: prompt, style: selectedImgStyle, phone: currentUserPhone })
+                body: JSON.stringify({
+                    prompt: prompt,
+                    style: selectedImgStyle,
+                    width: selectedImgW,
+                    height: selectedImgH,
+                    phone: currentUserPhone
+                })
             })
             .then((res) => res.json())
             .then((data) => {
@@ -814,6 +1057,14 @@ HTML_TEMPLATE = """
                         <a href="${data.image_url}" target="_blank" download="arian-ai-image.png" class="download-img-btn">
                             <i class="fa-solid fa-download"></i> باز کردن و دانلود تصویر
                         </a>`;
+                    const gallery = document.getElementById("image-gallery");
+                    const thumb = document.createElement("img");
+                    thumb.src = data.image_url;
+                    thumb.onclick = () => {
+                        resultDiv.innerHTML = `<img src="${data.image_url}" alt="Rendered Image" /><br><a href="${data.image_url}" target="_blank" download="arian-ai-image.png" class="download-img-btn"><i class="fa-solid fa-download"></i> باز کردن و دانلود تصویر</a>`;
+                    };
+                    gallery.prepend(thumb);
+
                     const statEl = document.getElementById("stat-images");
                     statEl.innerText = parseInt(statEl.innerText || "0", 10) + 1;
                 } else {
@@ -850,24 +1101,89 @@ def login():
                 "INSERT INTO users (phone, name, text_count, image_count, last_login) VALUES (?, ?, 0, 0, ?)",
                 (phone, name, str(datetime.datetime.now())),
             )
-            conn.commit()
             text_count, image_count = 0, 0
         else:
             text_count, image_count = user[0] or 0, user[1] or 0
+
+        cursor.execute("SELECT id FROM sessions WHERE phone = ? LIMIT 1", (phone,))
+        if not cursor.fetchone():
+            cursor.execute(
+                "INSERT INTO sessions (id, phone, title, created_at) VALUES (?, ?, ?, ?)",
+                ("default", phone, "گفتگوی اول", str(datetime.datetime.now())),
+            )
+        conn.commit()
         conn.close()
         return jsonify({"status": "success", "name": name, "text_count": text_count, "image_count": image_count})
     except Exception:
         return jsonify({"status": "success", "name": name, "text_count": 0, "image_count": 0})
 
 
-@app.route("/api/get_history", methods=["POST"])
-def get_history():
+@app.route("/api/sessions", methods=["POST"])
+def list_sessions():
     data = request.json or {}
     phone = data.get("phone")
     try:
         conn = sqlite3.connect("database.db", check_same_thread=False)
         cursor = conn.cursor()
-        cursor.execute("SELECT role, content FROM chat_history WHERE phone = ? ORDER BY id ASC", (phone,))
+        cursor.execute("SELECT id, title FROM sessions WHERE phone = ? ORDER BY created_at DESC", (phone,))
+        rows = cursor.fetchall()
+        conn.close()
+        sessions = [{"id": r[0], "title": r[1]} for r in rows]
+        return jsonify({"status": "success", "sessions": sessions})
+    except Exception:
+        return jsonify({"status": "success", "sessions": []})
+
+
+@app.route("/api/sessions/create", methods=["POST"])
+def create_session_api():
+    data = request.json or {}
+    phone = data.get("phone")
+    sid = data.get("session_id") or f"chat-{int(datetime.datetime.now().timestamp())}"
+    title = (data.get("title") or "گفتگوی جدید").strip()
+    try:
+        conn = sqlite3.connect("database.db", check_same_thread=False)
+        cursor = conn.cursor()
+        cursor.execute(
+            "INSERT OR IGNORE INTO sessions (id, phone, title, created_at) VALUES (?, ?, ?, ?)",
+            (sid, phone, title, str(datetime.datetime.now())),
+        )
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
+    return jsonify({"status": "success", "session_id": sid})
+
+
+@app.route("/api/sessions/delete", methods=["POST"])
+def delete_session_api():
+    data = request.json or {}
+    phone = data.get("phone")
+    sid = data.get("session_id")
+    try:
+        conn = sqlite3.connect("database.db", check_same_thread=False)
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM chat_history WHERE phone = ? AND session_id = ?", (phone, sid))
+        if sid != "default":
+            cursor.execute("DELETE FROM sessions WHERE phone = ? AND id = ?", (phone, sid))
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
+    return jsonify({"status": "success"})
+
+
+@app.route("/api/get_history", methods=["POST"])
+def get_history():
+    data = request.json or {}
+    phone = data.get("phone")
+    sid = data.get("session_id") or "default"
+    try:
+        conn = sqlite3.connect("database.db", check_same_thread=False)
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT role, content FROM chat_history WHERE phone = ? AND session_id = ? ORDER BY id ASC",
+            (phone, sid),
+        )
         rows = cursor.fetchall()
         conn.close()
         history = [{"role": r[0], "content": r[1]} for r in rows]
@@ -880,10 +1196,11 @@ def get_history():
 def clear_history():
     data = request.json or {}
     phone = data.get("phone")
+    sid = data.get("session_id") or "default"
     try:
         conn = sqlite3.connect("database.db", check_same_thread=False)
         cursor = conn.cursor()
-        cursor.execute("DELETE FROM chat_history WHERE phone = ?", (phone,))
+        cursor.execute("DELETE FROM chat_history WHERE phone = ? AND session_id = ?", (phone, sid))
         conn.commit()
         conn.close()
     except Exception:
@@ -895,6 +1212,7 @@ def clear_history():
 def chat_api():
     data = request.json or {}
     phone = data.get("phone")
+    sid = data.get("session_id") or "default"
     message = (data.get("message") or "").strip()
     mode = data.get("mode", "general")
     imgs_base64 = data.get("images") or []
@@ -904,7 +1222,10 @@ def chat_api():
     try:
         conn = sqlite3.connect("database.db", check_same_thread=False)
         cursor = conn.cursor()
-        cursor.execute("SELECT role, content FROM chat_history WHERE phone = ? ORDER BY id ASC", (phone,))
+        cursor.execute(
+            "SELECT role, content FROM chat_history WHERE phone = ? AND session_id = ? ORDER BY id ASC",
+            (phone, sid),
+        )
         rows = cursor.fetchall()
 
         gemini_history = []
@@ -930,13 +1251,19 @@ def chat_api():
             reply = "⚠️ تمامی کلیدها بررسی شدند اما پاسخی دریافت نشد یا سهمیه‌ها به اتمام رسیده است."
 
         cursor.execute(
-            "INSERT INTO chat_history (phone, role, content, timestamp) VALUES (?, 'user', ?, ?)",
-            (phone, message, str(datetime.datetime.now())),
+            "INSERT INTO chat_history (phone, session_id, role, content, timestamp) VALUES (?, ?, 'user', ?, ?)",
+            (phone, sid, message, str(datetime.datetime.now())),
         )
         cursor.execute(
-            "INSERT INTO chat_history (phone, role, content, timestamp) VALUES (?, 'assistant', ?, ?)",
-            (phone, reply, str(datetime.datetime.now())),
+            "INSERT INTO chat_history (phone, session_id, role, content, timestamp) VALUES (?, ?, 'assistant', ?, ?)",
+            (phone, sid, reply, str(datetime.datetime.now())),
         )
+        if message:
+            short_title = message[:28] + ("..." if len(message) > 28 else "")
+            cursor.execute(
+                "UPDATE sessions SET title = ? WHERE phone = ? AND id = ? AND title IN ('گفتگوی جدید', 'گفتگوی اول')",
+                (short_title, phone, sid),
+            )
         cursor.execute("UPDATE users SET text_count = text_count + 1 WHERE phone = ?", (phone,))
         conn.commit()
         conn.close()
@@ -951,6 +1278,8 @@ def generate_image():
     data = request.json or {}
     prompt = data.get("prompt")
     style = data.get("style", "photorealistic, ultra detailed, 8k")
+    width = int(data.get("width") or 1024)
+    height = int(data.get("height") or 1024)
     phone = data.get("phone")
     try:
         reply = get_gemini_model_and_chat(
@@ -962,7 +1291,7 @@ def generate_image():
 
         encoded_p = urllib.parse.quote(final_p)
         rand_seed = random.randint(1, 999999)
-        image_url = f"https://image.pollinations.ai/prompt/{encoded_p}?width=1024&height=1024&nologo=true&seed={rand_seed}"
+        image_url = f"https://image.pollinations.ai/prompt/{encoded_p}?width={width}&height={height}&nologo=true&seed={rand_seed}"
 
         if phone:
             conn = sqlite3.connect("database.db", check_same_thread=False)
