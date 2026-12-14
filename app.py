@@ -100,20 +100,7 @@ MANIFEST_JSON = {
     "background_color": "#0b1120",
     "theme_color": "#6366f1",
     "description": "سامانه هوش مصنوعی پیشرفته با قابلیت حافظه، چت و رندر تصویر",
-    "icons": [
-        {
-            "src": "https://img.icons8.com/fluency/192/google-gemini.png",
-            "sizes": "192x192",
-            "type": "image/png",
-            "purpose": "any maskable"
-        },
-        {
-            "src": "https://img.icons8.com/fluency/512/google-gemini.png",
-            "sizes": "512x512",
-            "type": "image/png",
-            "purpose": "any maskable"
-        }
-    ]
+    "icons": []
 }
 
 @app.route("/manifest.json")
@@ -130,7 +117,10 @@ def service_worker():
         e.waitUntil(clients.claim());
     });
     self.addEventListener('fetch', (e) => {
-        e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
+        if (e.request.method !== 'GET') return;
+        e.respondWith(
+            fetch(e.request).catch(() => caches.match(e.request).then((r) => r || Response.error()))
+        );
     });
     """
     return app.response_class(sw_code, mimetype='application/javascript')
@@ -144,7 +134,6 @@ HTML_TEMPLATE = """
     <title>هوش مصنوعی پیشرفته آرین</title>
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#6366f1">
-    <link rel="icon" type="image/png" href="https://img.icons8.com/fluency/96/google-gemini.png">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
@@ -178,7 +167,6 @@ HTML_TEMPLATE = """
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Vazirmatn', 'Segoe UI', Tahoma, sans-serif; }
         body { background-color: var(--bg-color); color: var(--text-main); height: 100vh; display: flex; overflow: hidden; transition: background 0.25s, color 0.25s; }
         
-        /* ورود */
         #login-container {
             position: fixed; top: 0; left: 0; width: 100%; height: 100%;
             background: radial-gradient(circle at top, rgba(99, 102, 241, 0.18), rgba(9, 13, 22, 0.97));
@@ -200,7 +188,6 @@ HTML_TEMPLATE = """
         }
         .login-card button:hover { transform: translateY(-1px); box-shadow: 0 8px 20px rgba(99, 102, 241, 0.35); }
 
-        /* سایدبار */
         aside {
             width: 275px; background: var(--sidebar-bg); border-left: 1px solid var(--border-color);
             display: flex; flex-direction: column; padding: 20px 16px; flex-shrink: 0; transition: 0.25s;
@@ -255,7 +242,6 @@ HTML_TEMPLATE = """
         }
         .stats-row { display: flex; justify-content: space-between; margin-top: 6px; color: var(--text-main); font-weight: 600; }
 
-        /* بخش اصلی */
         main { flex-grow: 1; display: flex; flex-direction: column; height: 100%; background: var(--bg-color); min-width: 0; }
         header {
             padding: 14px 22px; border-bottom: 1px solid var(--border-color); display: flex;
@@ -276,11 +262,8 @@ HTML_TEMPLATE = """
         .content-area { flex-grow: 1; display: none; overflow: hidden; }
         .content-area.active { display: flex; flex-direction: column; }
 
-        /* چت */
         .chat-box { flex-grow: 1; overflow-y: auto; padding: 22px; display: flex; flex-direction: column; gap: 16px; scroll-behavior: smooth; }
-        .welcome-box {
-            max-width: 680px; margin: auto; text-align: center; padding: 24px;
-        }
+        .welcome-box { max-width: 680px; margin: auto; text-align: center; padding: 24px; }
         .welcome-box h2 { font-size: 22px; margin-bottom: 8px; }
         .welcome-box p { color: var(--text-muted); font-size: 14px; margin-bottom: 22px; }
         .quick-prompts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; text-align: right; }
@@ -299,7 +282,6 @@ HTML_TEMPLATE = """
         .user-msg { background: linear-gradient(135deg, #6366f1, #4f46e5); color: white; border-bottom-left-radius: 4px; box-shadow: 0 4px 15px rgba(99, 102, 241, 0.25); }
         .bot-msg { background: var(--bot-bubble); color: var(--text-main); border-bottom-right-radius: 4px; border: 1px solid var(--border-color); }
         
-        /* استایل مارک‌داون و کد داخل پیام ربات */
         .bot-msg p { margin-bottom: 8px; }
         .bot-msg p:last-child { margin-bottom: 0; }
         .bot-msg ul, .bot-msg ol { padding-right: 20px; margin: 8px 0; }
@@ -320,7 +302,6 @@ HTML_TEMPLATE = """
         .msg-images { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
         .msg-images img { max-width: 175px; max-height: 175px; object-fit: cover; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); }
 
-        /* انیمیشن در حال تایپ */
         .typing-dots { display: inline-flex; gap: 5px; padding: 6px 4px; }
         .typing-dots span {
             width: 8px; height: 8px; background: var(--accent-color); border-radius: 50%;
@@ -330,7 +311,6 @@ HTML_TEMPLATE = """
         .typing-dots span:nth-child(3) { animation-delay: 0.3s; }
         @keyframes bounce { 0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; } 40% { transform: scale(1); opacity: 1; } }
         
-        /* ورودی پایین چت */
         .chat-input-wrapper { background: var(--sidebar-bg); border-top: 1px solid var(--border-color); padding: 14px 20px; }
         .preview-container { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; align-items: center; }
         .preview-thumb { position: relative; width: 66px; height: 66px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border-color); }
@@ -363,12 +343,10 @@ HTML_TEMPLATE = """
 
         #install-btn { background: linear-gradient(135deg, #10b981, #059669); color: white; }
 
-        /* مودال دوربین */
         #camera-modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); z-index: 2000; justify-content: center; align-items: center; flex-direction: column; padding: 16px; }
         #camera-modal video { width: 100%; max-width: 500px; border-radius: 16px; border: 2px solid var(--border-color); }
         .camera-actions { margin-top: 16px; display: flex; gap: 12px; }
 
-        /* استودیوی تصویر */
         .image-studio { text-align: center; max-width: 680px; margin: 24px auto; width: 100%; padding: 0 20px; overflow-y: auto; }
         .studio-card { background: var(--sidebar-bg); border: 1px solid var(--border-color); border-radius: 18px; padding: 24px; }
         .studio-card input { width: 100%; padding: 14px; background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 12px; color: var(--text-main); margin-bottom: 14px; outline: none; }
@@ -413,15 +391,15 @@ HTML_TEMPLATE = """
             <p style="color: var(--text-muted); margin-bottom: 20px; font-size: 13.5px;">نسخه حرفه‌ای با حافظه، تحلیل چندتصویری و استودیوی تصویر</p>
             <input type="text" id="name-input" placeholder="نام و نام خانوادگی">
             <input type="text" id="phone-input" placeholder="شماره تلفن (مثلا 09123456789)">
-            <button onclick="loginUser()">ورود به سامانه 🚀</button>
+            <button type="button" onclick="loginUser()">ورود به سامانه 🚀</button>
         </div>
     </div>
 
     <div id="camera-modal">
         <video id="camera-stream" autoplay playsinline></video>
         <div class="camera-actions">
-            <button class="send-btn" onclick="capturePhoto()"><i class="fa-solid fa-camera"></i> <span>ثبت عکس</span></button>
-            <button class="send-btn" style="background: #ef4444;" onclick="closeCamera()"><span>بستن</span></button>
+            <button type="button" class="send-btn" onclick="capturePhoto()"><i class="fa-solid fa-camera"></i> <span>ثبت عکس</span></button>
+            <button type="button" class="send-btn" style="background: #ef4444;" onclick="closeCamera()"><span>بستن</span></button>
         </div>
     </div>
 
@@ -460,7 +438,7 @@ HTML_TEMPLATE = """
                     <option value="teacher">📚 معلم و توضیح ساده</option>
                     <option value="creative">✨ ایده‌پرداز و نویسنده</option>
                 </select>
-                <button class="header-icon-btn" onclick="toggleTheme()" title="تغییر تم روشن/تیره">
+                <button type="button" class="header-icon-btn" onclick="toggleTheme()" title="تغییر تم روشن/تیره">
                     <i id="theme-icon" class="fa-solid fa-sun"></i>
                 </button>
                 <div class="user-badge"><i class="fa-solid fa-user-circle" style="color: var(--accent-color);"></i> <span id="display-name">کاربر</span></div>
@@ -493,11 +471,11 @@ HTML_TEMPLATE = """
                 <div id="preview-box" class="preview-container hidden"></div>
                 <div class="chat-input-area">
                     <input type="file" id="file-input" accept="image/*" multiple class="hidden" onchange="handleFileSelect(event)">
-                    <button class="icon-btn" title="آپلود چند تصویر" onclick="document.getElementById('file-input').click()"><i class="fa-solid fa-paperclip"></i></button>
-                    <button class="icon-btn" title="دوربین" onclick="openCamera()"><i class="fa-solid fa-camera"></i></button>
-                    <button class="icon-btn" id="mic-btn" title="تایپ صوتی فارسی" onclick="toggleVoiceInput()"><i class="fa-solid fa-microphone"></i></button>
+                    <button type="button" class="icon-btn" title="آپلود چند تصویر" onclick="document.getElementById('file-input').click()"><i class="fa-solid fa-paperclip"></i></button>
+                    <button type="button" class="icon-btn" title="دوربین" onclick="openCamera()"><i class="fa-solid fa-camera"></i></button>
+                    <button type="button" class="icon-btn" id="mic-btn" title="تایپ صوتی فارسی" onclick="toggleVoiceInput()"><i class="fa-solid fa-microphone"></i></button>
                     <textarea id="user-msg" rows="1" placeholder="پیام خود را بنویسید... (Enter برای ارسال، Shift+Enter خط جدید)" oninput="autoResize(this)" onkeydown="handleKeyDown(event)"></textarea>
-                    <button class="send-btn" onclick="sendMessage()"><i class="fa-solid fa-paper-plane"></i> <span>ارسال</span></button>
+                    <button type="button" class="send-btn" onclick="sendMessage()"><i class="fa-solid fa-paper-plane"></i> <span>ارسال</span></button>
                 </div>
             </div>
         </div>
@@ -515,7 +493,7 @@ HTML_TEMPLATE = """
                         <div class="style-pill" data-style="cyberpunk, neon lights, futuristic city, sci-fi" onclick="selectStyle(this)">سایبرپانک</div>
                         <div class="style-pill" data-style="digital oil painting, artistic brushstrokes, masterpiece" onclick="selectStyle(this)">نقاشی دیجیتال</div>
                     </div>
-                    <button class="studio-btn" onclick="generateImage()">ساخت و رندر تصویر 🖼️</button>
+                    <button type="button" class="studio-btn" onclick="generateImage()">ساخت و رندر تصویر 🖼️</button>
                     <div id="image-result"></div>
                 </div>
             </div>
@@ -619,21 +597,28 @@ HTML_TEMPLATE = """
         }
 
         function loginUser() {
-            let name = document.getElementById("name-input").value.trim();
-            let phone = document.getElementById("phone-input").value.trim();
-            if(!name || !phone) {
+            const name = document.getElementById("name-input").value.trim();
+            const phone = document.getElementById("phone-input").value.trim();
+            if (!name || !phone) {
                 alert("لطفاً نام و شماره تلفن را وارد کنید.");
                 return;
             }
-            
+
             fetch('/api/login', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({name: name, phone: phone})
             })
-            .then(res => res.json())
-            .then(data => {
-                if(data.status === "success") {
+            .then(async (res) => {
+                const text = await res.text();
+                try {
+                    return JSON.parse(text);
+                } catch {
+                    throw new Error("پاسخ نامعتبر از سرور: " + text.slice(0, 120));
+                }
+            })
+            .then((data) => {
+                if (data.status === "success") {
                     currentUserPhone = phone;
                     currentUserName = name;
                     document.getElementById("display-name").innerText = name;
@@ -643,7 +628,13 @@ HTML_TEMPLATE = """
                     document.getElementById("sidebar").classList.remove("hidden");
                     document.getElementById("main-app").classList.remove("hidden");
                     loadChatHistory();
+                } else {
+                    alert(data.message || "خطا در ورود به سامانه");
                 }
+            })
+            .catch((err) => {
+                console.error("Login error:", err);
+                alert("خطا در ورود: " + err.message);
             });
         }
 
@@ -651,14 +642,14 @@ HTML_TEMPLATE = """
             document.querySelectorAll('.content-area').forEach(el => el.classList.remove('active'));
             document.querySelectorAll('.menu-item').forEach(el => el.classList.remove('active'));
             
-            if(tabName === 'chat') {
+            if (tabName === 'chat') {
                 document.getElementById('chat-tab').classList.add('active');
                 document.getElementById('current-title').innerText = "چت هوشمند و تحلیل";
-            } else if(tabName === 'image') {
+            } else if (tabName === 'image') {
                 document.getElementById('image-tab').classList.add('active');
                 document.getElementById('current-title').innerText = "استودیوی رندر تصویر";
             }
-            element.classList.add('active');
+            if (element) element.classList.add('active');
         }
 
         function renderPreviews() {
@@ -672,7 +663,7 @@ HTML_TEMPLATE = """
             selectedBase64Images.forEach((imgData, idx) => {
                 const thumb = document.createElement("div");
                 thumb.className = "preview-thumb";
-                thumb.innerHTML = `<img src="${imgData}" alt="preview"><button class="remove-btn" onclick="removeImage(${idx})">✕</button>`;
+                thumb.innerHTML = `<img src="${imgData}" alt="preview"><button type="button" class="remove-btn" onclick="removeImage(${idx})">✕</button>`;
                 previewBox.appendChild(thumb);
             });
         }
@@ -708,14 +699,14 @@ HTML_TEMPLATE = """
             try {
                 mediaStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
                 video.srcObject = mediaStream;
-            } catch(err) {
+            } catch (err) {
                 alert("دسترسی به دوربین امکان‌پذیر نیست.");
                 modal.style.display = "none";
             }
         }
 
         function closeCamera() {
-            if(mediaStream) {
+            if (mediaStream) {
                 mediaStream.getTracks().forEach(track => track.stop());
             }
             document.getElementById("camera-modal").style.display = "none";
@@ -738,7 +729,7 @@ HTML_TEMPLATE = """
             const parts = rawText.split("<small");
             const mainMarkdown = parts[0];
             const footerTag = parts[1] ? "<small" + parts[1] : "";
-            const parsed = typeof marked !== "undefined" ? marked.parse(mainMarkdown) : mainMarkdown.replace(/\n/g, "<br>");
+            const parsed = typeof marked !== "undefined" ? marked.parse(mainMarkdown) : mainMarkdown.split("\n").join("<br>");
             return parsed + footerTag;
         }
 
@@ -752,6 +743,7 @@ HTML_TEMPLATE = """
             const actions = document.createElement("div");
             actions.className = "msg-actions";
             const copyBtn = document.createElement("button");
+            copyBtn.type = "button";
             copyBtn.innerHTML = '<i class="fa-regular fa-copy"></i> کپی متن';
             copyBtn.onclick = () => {
                 navigator.clipboard.writeText(msgDiv.innerText);
@@ -773,11 +765,11 @@ HTML_TEMPLATE = """
             })
             .then(res => res.json())
             .then(data => {
-                if(data.status === "success" && data.history.length > 0) {
+                if (data.status === "success" && data.history.length > 0) {
                     let chatBox = document.getElementById("chat-box");
                     chatBox.innerHTML = "";
                     data.history.forEach(item => {
-                        if(item.role === 'user') {
+                        if (item.role === 'user') {
                             chatBox.innerHTML += `<div class="msg-wrapper user"><div class="msg user-msg">${item.content}</div></div>`;
                         } else {
                             appendBotMessage(chatBox, item.content);
@@ -807,7 +799,7 @@ HTML_TEMPLATE = """
             let input = document.getElementById("user-msg");
             let chatBox = document.getElementById("chat-box");
             let text = input.value.trim();
-            if(!text && selectedBase64Images.length === 0) return;
+            if (!text && selectedBase64Images.length === 0) return;
 
             const welcomeBox = document.getElementById("welcome-box");
             if (welcomeBox) welcomeBox.remove();
@@ -817,7 +809,8 @@ HTML_TEMPLATE = """
                 ? `<div class="msg-images">${currentImgs.map(src => `<img src="${src}">`).join("")}</div>`
                 : "";
             
-            chatBox.innerHTML += `<div class="msg-wrapper user"><div class="msg user-msg">${text.replace(/\n/g, "<br>")}${imgsHtml}</div></div>`;
+            const safeText = text.split("\n").join("<br>");
+            chatBox.innerHTML += `<div class="msg-wrapper user"><div class="msg user-msg">${safeText}${imgsHtml}</div></div>`;
             input.value = "";
             input.style.height = "46px";
             clearAllImages();
@@ -843,7 +836,7 @@ HTML_TEMPLATE = """
                 const typingEl = document.getElementById(typingId);
                 if (typingEl) typingEl.remove();
 
-                if(data.status === "success") {
+                if (data.status === "success") {
                     appendBotMessage(chatBox, data.reply);
                     const statEl = document.getElementById("stat-texts");
                     statEl.innerText = parseInt(statEl.innerText || "0") + 1;
@@ -862,7 +855,7 @@ HTML_TEMPLATE = """
         function generateImage() {
             let prompt = document.getElementById("img-prompt").value.trim();
             let resultDiv = document.getElementById("image-result");
-            if(!prompt) return;
+            if (!prompt) return;
             resultDiv.innerHTML = "<p style='color: var(--text-muted); margin-top: 15px;'>در حال رندر تصویر... لطفا صبور باشید ⏳</p>";
 
             fetch('/api/image', {
@@ -872,7 +865,7 @@ HTML_TEMPLATE = """
             })
             .then(res => res.json())
             .then(data => {
-                if(data.status === "success") {
+                if (data.status === "success") {
                     resultDiv.innerHTML = `
                         <img src="${data.image_url}" alt="Rendered Image" />
                         <br>
@@ -897,9 +890,9 @@ def index():
 
 @app.route("/api/login", methods=["POST"])
 def login():
-    data = request.json
-    name = data.get("name")
-    phone = data.get("phone")
+    data = request.json or {}
+    name = (data.get("name") or "").strip()
+    phone = (data.get("phone") or "").strip()
     if not name or not phone:
         return jsonify({"status": "error", "message": "اطلاعات ناقص است."})
     
@@ -919,7 +912,7 @@ def login():
 
 @app.route("/api/get_history", methods=["POST"])
 def get_history():
-    data = request.json
+    data = request.json or {}
     phone = data.get("phone")
     conn = sqlite3.connect("database.db", check_same_thread=False)
     cursor = conn.cursor()
@@ -932,7 +925,7 @@ def get_history():
 
 @app.route("/api/clear_history", methods=["POST"])
 def clear_history():
-    data = request.json
+    data = request.json or {}
     phone = data.get("phone")
     conn = sqlite3.connect("database.db", check_same_thread=False)
     cursor = conn.cursor()
@@ -943,7 +936,7 @@ def clear_history():
 
 @app.route("/api/chat", methods=["POST"])
 def chat_api():
-    data = request.json
+    data = request.json or {}
     phone = data.get("phone")
     message = (data.get("message") or "").strip()
     mode = data.get("mode", "general")
@@ -991,7 +984,7 @@ def chat_api():
 
 @app.route("/api/image", methods=["POST"])
 def generate_image():
-    data = request.json
+    data = request.json or {}
     prompt = data.get("prompt")
     style = data.get("style", "photorealistic, ultra detailed, 8k")
     phone = data.get("phone")
