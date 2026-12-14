@@ -27,6 +27,7 @@ SYSTEM_MODES = {
     "coder": "تو یک برنامه‌نویس ارشد و مهندس نرم‌افزار هستی. کدهای تمیز، بهینه، آماده اجرا و بدون خطا بنویس و توضیحات فنی را کوتاه و دقیق بده.",
     "teacher": "تو یک معلم و مربی صبور و نکته‌سنج هستی. مفاهیم را مرحله‌به‌مرحله، ساده، با مثال‌های روشن و قابل فهم توضیح بده.",
     "creative": "تو یک نویسنده، طراح ایده و تولیدکننده محتوای خلاق هستی. متن‌های جذاب، متفاوت و الهام‌بخش بنویس.",
+    "analyst": "تو یک تحلیل‌گر دقیق هستی. اطلاعات، تصاویر و مسائل را با ساختار منظم، مزایا/معایب و جمع‌بندی عملی بررسی کن.",
 }
 
 
@@ -132,7 +133,7 @@ def manifest():
 @app.route("/sw.js")
 def service_worker():
     sw_code = """
-    const CACHE_NAME = 'arian-chat-v2';
+    const CACHE_NAME = 'arian-chat-v3';
     self.addEventListener('install', (e) => {
         e.waitUntil(
             caches.open(CACHE_NAME).then((cache) => cache.addAll(['/']).catch(() => {}))
@@ -262,7 +263,7 @@ HTML_TEMPLATE = """
         .new-chat-btn:hover { background: var(--accent-hover); }
 
         .sessions-list {
-            display: flex; flex-direction: column; gap: 5px; max-height: 170px; overflow-y: auto; margin-bottom: 10px; padding-left: 2px;
+            display: flex; flex-direction: column; gap: 5px; max-height: 160px; overflow-y: auto; margin-bottom: 10px; padding-left: 2px;
         }
         .session-item {
             padding: 9px 11px; border-radius: 10px; background: var(--input-bg); border: 1px solid transparent;
@@ -296,24 +297,32 @@ HTML_TEMPLATE = """
         .header-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         .search-input {
             background: var(--input-bg); color: var(--text-main); border: 1px solid var(--border-color);
-            padding: 7px 12px; border-radius: 10px; font-size: 12.5px; outline: none; width: 150px;
+            padding: 7px 12px; border-radius: 10px; font-size: 12.5px; outline: none; width: 145px;
         }
-        .search-input:focus { border-color: var(--accent-color); width: 185px; }
+        .search-input:focus { border-color: var(--accent-color); width: 175px; }
         .mode-select {
             background: var(--input-bg); color: var(--text-main); border: 1px solid var(--border-color);
             padding: 7px 10px; border-radius: 10px; font-size: 12.5px; outline: none;
         }
         .header-icon-btn {
             background: var(--input-bg); color: var(--text-main); border: 1px solid var(--border-color);
-            width: 36px; height: 36px; border-radius: 10px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+            height: 36px; min-width: 36px; padding: 0 10px; border-radius: 10px; cursor: pointer;
+            display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12.5px;
         }
+        .header-icon-btn:hover { border-color: var(--accent-color); color: var(--accent-color); }
         .user-badge { background: var(--input-bg); padding: 6px 12px; border-radius: 20px; font-size: 12.5px; border: 1px solid var(--border-color); display: flex; align-items: center; gap: 7px; }
+
+        .pinned-bar {
+            background: var(--accent-soft); border-bottom: 1px solid var(--border-color);
+            padding: 8px 20px; font-size: 12.5px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        }
+        .pinned-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-main); }
 
         .content-area { flex-grow: 1; display: none; overflow: hidden; }
         .content-area.active { display: flex; flex-direction: column; }
 
         .chat-box { flex-grow: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 15px; }
-        .welcome-box { max-width: 680px; margin: auto; text-align: center; padding: 20px; }
+        .welcome-box { max-width: 700px; margin: auto; text-align: center; padding: 20px; }
         .welcome-box h2 { font-size: 21px; margin-bottom: 8px; }
         .welcome-box p { color: var(--text-muted); font-size: 13.5px; margin-bottom: 20px; }
         .quick-prompts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; text-align: right; }
@@ -339,7 +348,7 @@ HTML_TEMPLATE = """
         .bot-msg code { font-family: Consolas, monospace; background: rgba(99, 102, 241, 0.15); padding: 2px 5px; border-radius: 5px; font-size: 12.5px; }
         .bot-msg pre code { background: transparent; padding: 0; }
 
-        .msg-actions { display: flex; gap: 6px; margin-top: 4px; opacity: 0.85; }
+        .msg-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; opacity: 0.9; }
         .msg-actions button {
             background: transparent; border: none; color: var(--text-muted); font-size: 12px; cursor: pointer;
             padding: 3px 7px; border-radius: 6px; display: flex; align-items: center; gap: 4px;
@@ -348,6 +357,10 @@ HTML_TEMPLATE = """
 
         .msg-images { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
         .msg-images img { max-width: 175px; max-height: 175px; object-fit: cover; border-radius: 10px; }
+
+        .status-hint {
+            font-size: 12px; color: var(--text-muted); margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between;
+        }
 
         .chat-input-wrapper { background: var(--sidebar-bg); border-top: 1px solid var(--border-color); padding: 12px 18px; }
         .preview-container { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; align-items: center; }
@@ -368,6 +381,7 @@ HTML_TEMPLATE = """
             background: var(--input-bg); color: var(--text-main); border: 1px solid var(--border-color); width: 44px; height: 44px;
             border-radius: 12px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0;
         }
+        .icon-btn.recording { background: #ef4444; border-color: #ef4444; color: white; }
         .send-btn {
             padding: 0 20px; height: 44px; background: linear-gradient(135deg, #6366f1, #4f46e5); color: white; border: none;
             border-radius: 12px; cursor: pointer; font-weight: bold; display: flex; align-items: center; gap: 7px; flex-shrink: 0;
@@ -406,7 +420,7 @@ HTML_TEMPLATE = """
             .msg-wrapper { max-width: 92%; }
             .send-btn span { display: none; }
             .send-btn { padding: 0 13px; }
-            .user-badge span, .search-input { display: none; }
+            .user-badge span, .search-input, .share-label { display: none; }
         }
 
         .hidden { display: none !important; }
@@ -448,6 +462,7 @@ HTML_TEMPLATE = """
             <li class="menu-item active" id="nav-chat" onclick="switchTab('chat', this)"><i class="fa-solid fa-comments"></i> <span>چت هوشمند</span></li>
             <li class="menu-item" id="nav-image" onclick="switchTab('image', this)"><i class="fa-solid fa-wand-magic-sparkles"></i> <span>استودیوی تصویر</span></li>
             <div class="menu-divider"></div>
+            <li class="menu-item" onclick="exportChatText()"><i class="fa-solid fa-file-export"></i> <span>خروجی متن گفتگو</span></li>
             <li class="menu-item" onclick="clearChatHistory()"><i class="fa-solid fa-trash-can"></i> <span>پاک کردن این گفتگو</span></li>
             <li class="menu-item" id="install-btn" onclick="installApp()"><i class="fa-solid fa-download"></i> <span>نصب اپلیکیشن</span></li>
         </ul>
@@ -471,11 +486,22 @@ HTML_TEMPLATE = """
                     <option value="coder">💻 برنامه‌نویس حرفه‌ای</option>
                     <option value="teacher">📚 معلم و توضیح ساده</option>
                     <option value="creative">✨ ایده‌پرداز و نویسنده</option>
+                    <option value="analyst">📊 تحلیل‌گر دقیق</option>
                 </select>
-                <button type="button" class="header-icon-btn" onclick="toggleTheme()" title="تغییر تم"><i id="theme-icon" class="fa-solid fa-sun"></i></button>
+                <button type="button" class="header-icon-btn" onclick="shareAppOrLastReply()" title="اشتراک‌گذاری">
+                    <i class="fa-solid fa-share-nodes"></i> <span class="share-label">اشتراک</span>
+                </button>
+                <button type="button" class="header-icon-btn" onclick="toggleTheme()" title="تغییر تم">
+                    <i id="theme-icon" class="fa-solid fa-sun"></i>
+                </button>
                 <div class="user-badge"><i class="fa-solid fa-user-circle" style="color: var(--accent-color);"></i> <span id="display-name">کاربر</span></div>
             </div>
         </header>
+
+        <div id="pinned-bar" class="pinned-bar hidden">
+            <div class="pinned-text" id="pinned-text">📌 پیام پین‌شده: </div>
+            <button type="button" class="session-del" onclick="clearPinned()" title="برداشتن پین">✕</button>
+        </div>
 
         <div id="chat-tab" class="content-area active">
             <div class="chat-box" id="chat-box">
@@ -500,12 +526,16 @@ HTML_TEMPLATE = """
             </div>
 
             <div class="chat-input-wrapper">
+                <div class="status-hint">
+                    <span id="voice-status">آماده دریافت پیام یا صدا</span>
+                    <button type="button" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:11.5px;" onclick="stopSpeaking()">⏹ توقف خواندن</button>
+                </div>
                 <div id="preview-box" class="preview-container hidden"></div>
                 <div class="chat-input-area">
                     <input type="file" id="file-input" accept="image/*" multiple class="hidden" onchange="handleFileSelect(event)">
                     <button type="button" class="icon-btn" title="آپلود چند تصویر" onclick="document.getElementById('file-input').click()"><i class="fa-solid fa-paperclip"></i></button>
                     <button type="button" class="icon-btn" title="دوربین" onclick="openCamera()"><i class="fa-solid fa-camera"></i></button>
-                    <button type="button" class="icon-btn" id="mic-btn" title="تایپ صوتی فارسی" onclick="toggleVoiceInput()"><i class="fa-solid fa-microphone"></i></button>
+                    <button type="button" class="icon-btn" id="mic-btn" title="تایپ صوتی" onclick="toggleVoiceInput()"><i class="fa-solid fa-microphone"></i></button>
                     <textarea id="user-msg" rows="1" placeholder="پیام خود را بنویسید..." oninput="autoResize(this)" onkeydown="handleKeyDown(event)"></textarea>
                     <button type="button" class="send-btn" onclick="sendMessage()"><i class="fa-solid fa-paper-plane"></i> <span>ارسال</span></button>
                 </div>
@@ -550,6 +580,12 @@ HTML_TEMPLATE = """
         let selectedImgH = 1024;
         let recognition = null;
         let isRecording = false;
+        let lastBotPlainText = "";
+
+        function setStatus(msg) {
+            const el = document.getElementById("voice-status");
+            if (el) el.innerText = msg;
+        }
 
         function enterAppUI(name, phone, textCount, imageCount) {
             currentUserPhone = phone;
@@ -613,6 +649,24 @@ HTML_TEMPLATE = """
             }
         }
 
+        function shareContent(title, text, url) {
+            if (navigator.share) {
+                navigator.share({ title: title, text: text, url: url || window.location.href }).catch(() => {});
+            } else {
+                const payload = [title, text, url || window.location.href].filter(Boolean).join("\n");
+                if (navigator.clipboard) {
+                    navigator.clipboard.writeText(payload).then(() => alert("متن و لینک اشتراک‌گذاری در کلیپ‌بورد کپی شد."));
+                }
+            }
+        }
+
+        function shareAppOrLastReply() {
+            const shareText = lastBotPlainText
+                ? lastBotPlainText.slice(0, 500)
+                : "سامانه هوش مصنوعی آرین";
+            shareContent("هوش مصنوعی آرین", shareText, window.location.href);
+        }
+
         function toggleTheme() {
             document.body.classList.toggle("light-theme");
             const icon = document.getElementById("theme-icon");
@@ -651,35 +705,145 @@ HTML_TEMPLATE = """
             selectedImgH = parseInt(el.getAttribute("data-h"), 10) || 1024;
         }
 
+        function stopSpeaking() {
+            if ("speechSynthesis" in window) {
+                window.speechSynthesis.cancel();
+            }
+            setStatus("خواندن صوتی متوقف شد");
+        }
+
+        function speakText(rawOrPlain) {
+            if (!("speechSynthesis" in window)) {
+                alert("مرورگر شما از خواندن صوتی پشتیبانی نمی‌کند.");
+                return;
+            }
+            window.speechSynthesis.cancel();
+            const cleanText = String(rawOrPlain || "")
+                .replace(/⚙️.*$/gm, "")
+                .replace(/[*_`#>-]/g, " ")
+                .replace(/\s+/g, " ")
+                .trim();
+            if (!cleanText) return;
+
+            const utter = new SpeechSynthesisUtterance(cleanText);
+            const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+            const faVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("fa"));
+            if (faVoice) {
+                utter.voice = faVoice;
+                utter.lang = faVoice.lang;
+            } else {
+                utter.lang = "fa-IR";
+            }
+            utter.rate = 1.0;
+            utter.onstart = () => setStatus("در حال خواندن پیام...");
+            utter.onend = () => setStatus("آماده دریافت پیام یا صدا");
+            utter.onerror = () => setStatus("خطا در پخش صوت (صدای فارسی روی سیستم نصب نیست)");
+            window.speechSynthesis.speak(utter);
+        }
+
         function toggleVoiceInput() {
             const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
             if (!SpeechRecognition) {
-                alert("مرورگر شما از تایپ صوتی پشتیبانی نمی‌کند.");
+                alert("این مرورگر از تشخیص گفتار پشتیبانی نمی‌کند. در Chrome یا Edge باز کنید.");
                 return;
             }
             const micBtn = document.getElementById("mic-btn");
             if (isRecording && recognition) {
-                recognition.stop();
+                try { recognition.stop(); } catch {}
+                isRecording = false;
+                micBtn.classList.remove("recording");
+                setStatus("ضبط صدا متوقف شد");
                 return;
             }
-            recognition = new SpeechRecognition();
-            recognition.lang = "fa-IR";
-            recognition.interimResults = false;
-            recognition.onstart = () => {
-                isRecording = true;
-                micBtn.style.background = "#ef4444";
-            };
-            recognition.onresult = (event) => {
-                const transcript = event.results[0][0].transcript;
+
+            try {
+                recognition = new SpeechRecognition();
+                recognition.lang = "fa-IR";
+                recognition.interimResults = true;
+                recognition.maxAlternatives = 1;
+
                 const input = document.getElementById("user-msg");
-                input.value = (input.value ? input.value + " " : "") + transcript;
-                autoResize(input);
-            };
-            recognition.onend = () => {
+                const baseText = input.value;
+
+                recognition.onstart = () => {
+                    isRecording = true;
+                    micBtn.classList.add("recording");
+                    setStatus("در حال گوش دادن... صحبت کنید");
+                };
+
+                recognition.onresult = (event) => {
+                    let finalTranscript = "";
+                    let interimTranscript = "";
+                    for (let i = event.resultIndex; i < event.results.length; i++) {
+                        const t = event.results[i][0].transcript;
+                        if (event.results[i].isFinal) {
+                            finalTranscript += t + " ";
+                        } else {
+                            interimTranscript += t;
+                        }
+                    }
+                    const combined = (baseText ? baseText + " " : "") + finalTranscript + interimTranscript;
+                    input.value = combined.trim();
+                    autoResize(input);
+                };
+
+                recognition.onerror = (ev) => {
+                    isRecording = false;
+                    micBtn.classList.remove("recording");
+                    const errCode = ev && ev.error ? ev.error : "unknown";
+                    if (errCode === "not-allowed" || errCode === "service-not-allowed") {
+                        setStatus("دسترسی میکروفون داده نشده است");
+                        alert("اجازه دسترسی به میکروفون را در مرورگر فعال کنید.");
+                    } else if (errCode === "no-speech") {
+                        setStatus("صدایی شنیده نشد");
+                    } else {
+                        setStatus("خطای تشخیص صدا: " + errCode);
+                    }
+                };
+
+                recognition.onend = () => {
+                    isRecording = false;
+                    micBtn.classList.remove("recording");
+                    setStatus("آماده دریافت پیام یا صدا");
+                };
+
+                recognition.start();
+            } catch {
                 isRecording = false;
-                micBtn.style.background = "";
-            };
-            recognition.start();
+                micBtn.classList.remove("recording");
+                setStatus("امکان شروع ضبط صدا وجود ندارد");
+            }
+        }
+
+        function pinMessage(text) {
+            const bar = document.getElementById("pinned-bar");
+            const pText = document.getElementById("pinned-text");
+            pText.innerText = "📌 پیام پین‌شده: " + text;
+            bar.classList.remove("hidden");
+        }
+
+        function clearPinned() {
+            document.getElementById("pinned-bar").classList.add("hidden");
+        }
+
+        function exportChatText() {
+            const lines = [];
+            document.querySelectorAll("#chat-box .msg-wrapper").forEach((w) => {
+                const who = w.classList.contains("user") ? "کاربر" : "آرین چت";
+                const msgEl = w.querySelector(".msg");
+                if (msgEl) lines.push(who + ": " + msgEl.innerText.trim());
+            });
+            if (lines.length === 0) {
+                alert("پیامی برای خروجی گرفتن وجود ندارد.");
+                return;
+            }
+            const blob = new Blob([lines.join("\n\n")], { type: "text/plain;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = "arian-chat.txt";
+            a.click();
+            URL.revokeObjectURL(url);
         }
 
         function switchTab(tabName, element) {
@@ -802,21 +966,13 @@ HTML_TEMPLATE = """
             return parsed + footerTag;
         }
 
-        function speakText(text) {
-            if (!("speechSynthesis" in window)) return;
-            window.speechSynthesis.cancel();
-            const clean = text.replace(/⚙️.*$/g, "").trim();
-            const utter = new SpeechSynthesisUtterance(clean);
-            utter.lang = "fa-IR";
-            window.speechSynthesis.speak(utter);
-        }
-
         function appendBotMessage(chatBox, rawReply) {
             const wrapper = document.createElement("div");
             wrapper.className = "msg-wrapper bot";
             const msgDiv = document.createElement("div");
             msgDiv.className = "msg bot-msg";
             msgDiv.innerHTML = formatBotHtml(rawReply);
+            lastBotPlainText = msgDiv.innerText.replace(/⚙️.*$/g, "").trim();
 
             const actions = document.createElement("div");
             actions.className = "msg-actions";
@@ -834,8 +990,20 @@ HTML_TEMPLATE = """
             speakBtn.innerHTML = '<i class="fa-solid fa-volume-high"></i> خواندن';
             speakBtn.onclick = () => speakText(msgDiv.innerText);
 
+            const shareBtn = document.createElement("button");
+            shareBtn.type = "button";
+            shareBtn.innerHTML = '<i class="fa-solid fa-share-nodes"></i> اشتراک';
+            shareBtn.onclick = () => shareContent("پاسخ هوش مصنوعی آرین", msgDiv.innerText.slice(0, 600), window.location.href);
+
+            const pinBtn = document.createElement("button");
+            pinBtn.type = "button";
+            pinBtn.innerHTML = '<i class="fa-solid fa-thumbtack"></i> پین';
+            pinBtn.onclick = () => pinMessage(msgDiv.innerText.trim());
+
             actions.appendChild(copyBtn);
             actions.appendChild(speakBtn);
+            actions.appendChild(shareBtn);
+            actions.appendChild(pinBtn);
             wrapper.appendChild(msgDiv);
             wrapper.appendChild(actions);
             chatBox.appendChild(wrapper);
@@ -861,7 +1029,8 @@ HTML_TEMPLATE = """
             .then((res) => res.json())
             .then((data) => {
                 if (data && Array.isArray(data.sessions) && data.sessions.length > 0) {
-                    currentSessionId = data.sessions[0].id;
+                    const exists = data.sessions.some((s) => s.id === currentSessionId);
+                    if (!exists) currentSessionId = data.sessions[0].id;
                     renderSessions(data.sessions);
                 } else {
                     currentSessionId = "default";
