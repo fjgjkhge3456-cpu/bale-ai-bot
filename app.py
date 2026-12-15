@@ -116,7 +116,7 @@ LOGIN_PAGE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ورود به سامانه آرین</title>
 <style>
-* { box-sizing: border-box; margin: 0; padding: 0; font-family: Tahoma, sans-serif; }
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; font-family: Tahoma, sans-serif; }
 body { background: #090d16; color: #f8fafc; min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 16px; }
 .box { background: #151e32; border: 1px solid #1f2937; border-radius: 20px; padding: 32px 24px; width: 100%; max-width: 390px; text-align: center; }
 h1 { font-size: 20px; margin-bottom: 8px; }
@@ -170,7 +170,7 @@ body.light-theme {
   --border-color: #e2e8f0;
   --bot-bubble: #ffffff;
 }
-* { box-sizing: border-box; margin: 0; padding: 0; font-family: Tahoma, 'Segoe UI', sans-serif; }
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; font-family: Tahoma, 'Segoe UI', sans-serif; }
 body { background-color: var(--bg-color); color: var(--text-main); height: 100vh; display: flex; overflow: hidden; }
 aside { width: 280px; background: var(--sidebar-bg); border-left: 1px solid var(--border-color); display: flex; flex-direction: column; padding: 15px 13px; flex-shrink: 0; overflow-y: auto; }
 .brand { font-size: 15.5px; font-weight: bold; margin-bottom: 12px; display: flex; align-items: center; gap: 10px; }
@@ -256,21 +256,21 @@ header { padding: 11px 16px; border-bottom: 1px solid var(--border-color); displ
 <div id="camera-modal">
 <video id="camera-stream" autoplay playsinline></video>
 <div class="camera-actions">
-<button type="button" class="send-btn" data-action="cam-capture">ثبت عکس</button>
-<button type="button" class="send-btn" style="background:#ef4444;" data-action="cam-close">بستن</button>
+<button type="button" class="send-btn" id="btn-cam-capture">ثبت عکس</button>
+<button type="button" class="send-btn" style="background:#ef4444;" id="btn-cam-close">بستن</button>
 </div>
 </div>
 
 <aside id="sidebar">
 <div class="brand"><div class="ai-quantum-logo"></div><span>هوش مصنوعی آرین</span></div>
-<button type="button" class="new-chat-btn" data-action="new-chat"><span>+ گفتگوی جدید</span></button>
+<button type="button" class="new-chat-btn" id="btn-new-chat"><span>+ گفتگوی جدید</span></button>
 <div class="sessions-list" id="sessions-list"></div>
 <ul class="menu-list">
-<li class="menu-item active" id="nav-chat" data-action="tab-chat"><span>چت هوشمند</span></li>
-<li class="menu-item" id="nav-image" data-action="tab-image"><span>استودیوی تصویر</span></li>
+<li class="menu-item active" id="nav-chat"><span>چت هوشمند</span></li>
+<li class="menu-item" id="nav-image"><span>استودیوی تصویر</span></li>
 <div class="menu-divider"></div>
-<li class="menu-item" data-action="export-txt"><span>خروجی متن گفتگو</span></li>
-<li class="menu-item" data-action="clear-history"><span>پاک کردن گفتگو</span></li>
+<li class="menu-item" id="btn-export-txt"><span>خروجی متن گفتگو</span></li>
+<li class="menu-item" id="btn-clear-history"><span>پاک کردن گفتگو</span></li>
 </ul>
 <div class="option-box">
 <label for="temp-range"><span>خلاقیت پاسخ:</span><span id="temp-val">0.7</span></label>
@@ -281,7 +281,7 @@ header { padding: 11px 16px; border-bottom: 1px solid var(--border-color); displ
 <div class="stats-row"><span>پیام‌ها:</span><span id="stat-texts">0</span></div>
 <div class="stats-row"><span>تصاویر ساخته شده:</span><span id="stat-images">0</span></div>
 </div>
-<div class="menu-item" data-action="logout"><span>خروج از حساب</span></div>
+<div class="menu-item" id="btn-logout"><span>خروج از حساب</span></div>
 </aside>
 
 <main id="main-app">
@@ -297,15 +297,15 @@ header { padding: 11px 16px; border-bottom: 1px solid var(--border-color); displ
 <option value="analyst">تحلیل‌گر دقیق</option>
 <option value="concise">کوتاه و مستقیم</option>
 </select>
-<button type="button" class="header-icon-btn" data-action="share"><span class="share-label">اشتراک</span></button>
-<button type="button" class="header-icon-btn" data-action="theme"><span id="theme-icon">☀️</span></button>
+<button type="button" class="header-icon-btn" id="btn-share"><span class="share-label">اشتراک</span></button>
+<button type="button" class="header-icon-btn" id="btn-theme"><span id="theme-icon">☀️</span></button>
 <div class="user-badge"><span id="display-name">کاربر</span></div>
 </div>
 </header>
 
 <div id="pinned-bar" class="pinned-bar hidden">
 <div id="pinned-text">پیام پین‌شده: </div>
-<button type="button" class="session-del" data-action="unpin">✕</button>
+<button type="button" class="session-del" id="btn-unpin">✕</button>
 </div>
 
 <div id="chat-tab" class="content-area active">
@@ -326,18 +326,18 @@ header { padding: 11px 16px; border-bottom: 1px solid var(--border-color); displ
 <div class="status-hint">
 <span id="voice-status">آماده دریافت پیام یا صدا</span>
 <div>
-<button type="button" class="mini-link-btn" data-action="stop-speech">توقف خواندن</button>
-<button type="button" class="mini-link-btn" data-action="clear-draft">پاک‌سازی متن</button>
+<button type="button" class="mini-link-btn" id="btn-stop-speech">توقف خواندن</button>
+<button type="button" class="mini-link-btn" id="btn-clear-draft">پاک‌سازی متن</button>
 </div>
 </div>
 <div id="preview-box" class="preview-container hidden"></div>
 <div class="chat-input-area">
 <input type="file" id="file-input" accept="image/*" multiple class="hidden">
-<button type="button" class="icon-btn" data-action="attach">📎</button>
-<button type="button" class="icon-btn" data-action="cam-open">📷</button>
-<button type="button" class="icon-btn" id="mic-btn" data-action="mic">🎤</button>
+<button type="button" class="icon-btn" id="btn-attach">📎</button>
+<button type="button" class="icon-btn" id="btn-cam-open">📷</button>
+<button type="button" class="icon-btn" id="mic-btn">🎤</button>
 <textarea id="user-msg" rows="1" placeholder="پیام خود را بنویسید..."></textarea>
-<button type="button" class="send-btn" data-action="send">ارسال</button>
+<button type="button" class="send-btn" id="btn-send">ارسال</button>
 </div>
 </div>
 </div>
@@ -360,7 +360,7 @@ header { padding: 11px 16px; border-bottom: 1px solid var(--border-color); displ
 <div class="style-pill" data-w="768" data-h="1280">عمودی</div>
 <div class="style-pill" data-w="1280" data-h="768">افقی</div>
 </div>
-<button type="button" class="studio-btn" data-action="make-image">ساخت و رندر تصویر</button>
+<button type="button" class="studio-btn" id="btn-make-image">ساخت و رندر تصویر</button>
 <div id="image-result"></div>
 <div class="gallery-grid" id="image-gallery"></div>
 </div>
@@ -370,6 +370,7 @@ header { padding: 11px 16px; border-bottom: 1px solid var(--border-color); displ
 
 <script>
 (function() {
+  var NL = String.fromCharCode(10);
   var params = new URLSearchParams(window.location.search);
   var userName = params.get("name") || "کاربر";
   var userPhone = params.get("phone") || "09000000000";
@@ -384,6 +385,7 @@ header { padding: 11px 16px; border-bottom: 1px solid var(--border-color); displ
   var lastReplyPlain = "";
 
   function byId(id) { return document.getElementById(id); }
+  function onClick(id, fn) { var el = byId(id); if (el) el.addEventListener("click", fn); }
 
   function growBox(el) {
     if (!el) return;
@@ -457,7 +459,7 @@ header { padding: 11px 16px; border-bottom: 1px solid var(--border-color); displ
     w.className = "msg-wrapper bot";
     var m = document.createElement("div");
     m.className = "msg bot-msg";
-    m.innerHTML = String(txt || "").split("\n").join("<br>");
+    m.innerHTML = String(txt || "").split(NL).join("<br>");
     lastReplyPlain = String(m.innerText || "").split("کلید ")[0].trim();
 
     var act = document.createElement("div");
@@ -576,7 +578,7 @@ header { padding: 11px 16px; border-bottom: 1px solid var(--border-color); displ
 
     var curImgs = imgsList.slice();
     var ih = curImgs.length ? '<div class="msg-images">' + curImgs.map(function(s) { return '<img src="' + s + '">'; }).join("") + '</div>' : "";
-    box.innerHTML += '<div class="msg-wrapper user"><div class="msg user-msg">' + txt.split("\n").join("<br>") + ih + '</div></div>';
+    box.innerHTML += '<div class="msg-wrapper user"><div class="msg user-msg">' + txt.split(NL).join("<br>") + ih + '</div></div>';
     ta.value = ""; ta.style.height = "43px";
     imgsList = []; renderThumbs();
 
@@ -617,130 +619,122 @@ header { padding: 11px 16px; border-bottom: 1px solid var(--border-color); displ
     });
   }
 
-  document.addEventListener("click", function(e) {
-    var chip = e.target.closest(".prompt-chip");
-    if (chip) {
+  onClick("nav-chat", function() { openTab("chat"); });
+  onClick("nav-image", function() { openTab("image"); });
+  onClick("btn-new-chat", function() {
+    var nid = "chat-" + Date.now();
+    sessionId = nid; openTab("chat");
+    fetch("/api/sessions/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: userPhone, session_id: nid, title: "گفتگوی جدید" }) }).then(syncSessions).catch(function() {});
+  });
+  onClick("btn-clear-history", function() {
+    fetch("/api/clear_history", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: userPhone, session_id: sessionId }) })
+      .then(function() { byId("chat-box").innerHTML = '<div class="msg-wrapper bot"><div class="msg bot-msg">تاریخچه پاک شد.</div></div>'; }).catch(function() {});
+  });
+  onClick("btn-export-txt", function() {
+    var lines = [];
+    document.querySelectorAll("#chat-box .msg-wrapper").forEach(function(w) {
+      lines.push((w.classList.contains("user") ? "کاربر" : "آرین چت") + ": " + w.querySelector(".msg").innerText.trim());
+    });
+    if (!lines.length) return;
+    var b = new Blob([lines.join(NL + NL)], { type: "text/plain;charset=utf-8" });
+    var a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "arian-chat.txt"; a.click();
+  });
+  onClick("btn-logout", function() { window.location.href = "/"; });
+  onClick("btn-share", function() {
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(lastReplyPlain || window.location.href).catch(function() {});
+    alert("کپی شد.");
+  });
+  onClick("btn-theme", function() {
+    document.body.classList.toggle("light-theme");
+    byId("theme-icon").textContent = document.body.classList.contains("light-theme") ? "🌙" : "☀️";
+  });
+  onClick("btn-unpin", function() { byId("pinned-bar").classList.add("hidden"); });
+  onClick("btn-stop-speech", function() {
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    byId("voice-status").textContent = "خواندن صوتی متوقف شد";
+  });
+  onClick("btn-clear-draft", function() { byId("user-msg").value = ""; growBox(byId("user-msg")); });
+  onClick("btn-attach", function() { byId("file-input").click(); });
+  onClick("btn-cam-open", function() {
+    byId("camera-modal").style.display = "flex";
+    navigator.mediaDevices.getUserMedia({ video: true, audio: false }).then(function(st) {
+      camStream = st; byId("camera-stream").srcObject = st;
+    }).catch(function() { byId("camera-modal").style.display = "none"; });
+  });
+  onClick("btn-cam-close", function() {
+    if (camStream) camStream.getTracks().forEach(function(t) { t.stop(); });
+    byId("camera-modal").style.display = "none";
+  });
+  onClick("btn-cam-capture", function() {
+    var v = byId("camera-stream"), cv = document.createElement("canvas");
+    cv.width = v.videoWidth || 640; cv.height = v.videoHeight || 480;
+    cv.getContext("2d").drawImage(v, 0, 0, cv.width, cv.height);
+    compressImg(cv.toDataURL("image/jpeg", 0.85), function(c) { imgsList.push(c); renderThumbs(); });
+    if (camStream) camStream.getTracks().forEach(function(t) { t.stop(); });
+    byId("camera-modal").style.display = "none";
+  });
+  onClick("mic-btn", function() {
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return;
+    if (recording && rec) { try { rec.stop(); } catch (err) {} recording = false; byId("mic-btn").classList.remove("recording"); return; }
+    rec = new SR(); rec.lang = "fa-IR"; rec.interimResults = true;
+    var base = byId("user-msg").value;
+    rec.onstart = function() { recording = true; byId("mic-btn").classList.add("recording"); byId("voice-status").textContent = "در حال گوش دادن..."; };
+    rec.onresult = function(ev) {
+      var ft = "", it = "";
+      for (var i = ev.resultIndex; i < ev.results.length; i++) {
+        var t = ev.results[i][0].transcript;
+        if (ev.results[i].isFinal) ft += t + " "; else it += t;
+      }
+      byId("user-msg").value = ((base ? base + " " : "") + ft + it).trim();
+      growBox(byId("user-msg"));
+    };
+    rec.onend = function() { recording = false; byId("mic-btn").classList.remove("recording"); byId("voice-status").textContent = "آماده دریافت پیام یا صدا"; };
+    rec.start();
+  });
+  onClick("btn-send", sendChat);
+  onClick("btn-make-image", function() {
+    var pr = String((byId("img-prompt") || {}).value || "").trim();
+    var res = byId("image-result");
+    if (!pr) return;
+    res.innerHTML = "<p style='color:var(--text-muted);margin-top:15px;'>در حال رندر تصویر...</p>";
+    fetch("/api/image", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: pr, style: imgStyle, width: imgW, height: imgH, phone: userPhone })
+    }).then(function(r) { return r.json(); }).then(function(d) {
+      if (d && d.status === "success") {
+        res.innerHTML = '<img src="' + d.image_url + '" /><br><a href="' + d.image_url + '" target="_blank" download="arian-ai-image.png" class="download-img-btn">دانلود تصویر</a>';
+        var th = document.createElement("img"); th.src = d.image_url;
+        th.addEventListener("click", function() {
+          res.innerHTML = '<img src="' + d.image_url + '" /><br><a href="' + d.image_url + '" target="_blank" download="arian-ai-image.png" class="download-img-btn">دانلود تصویر</a>';
+        });
+        byId("image-gallery").prepend(th);
+        byId("stat-images").textContent = String(parseInt(byId("stat-images").textContent || "0", 10) + 1);
+      }
+    }).catch(function() {});
+  });
+
+  document.querySelectorAll(".prompt-chip").forEach(function(chip) {
+    chip.addEventListener("click", function() {
       var ta = byId("user-msg");
       ta.value = chip.getAttribute("data-prompt") || "";
       growBox(ta); ta.focus();
-      return;
-    }
-
-    var spill = e.target.closest("#style-pills .style-pill");
-    if (spill) {
+    });
+  });
+  document.querySelectorAll("#style-pills .style-pill").forEach(function(spill) {
+    spill.addEventListener("click", function() {
       document.querySelectorAll("#style-pills .style-pill").forEach(function(x) { x.classList.remove("active"); });
       spill.classList.add("active");
       imgStyle = spill.getAttribute("data-style");
-      return;
-    }
-
-    var rpill = e.target.closest("#ratio-pills .style-pill");
-    if (rpill) {
+    });
+  });
+  document.querySelectorAll("#ratio-pills .style-pill").forEach(function(rpill) {
+    rpill.addEventListener("click", function() {
       document.querySelectorAll("#ratio-pills .style-pill").forEach(function(x) { x.classList.remove("active"); });
       rpill.classList.add("active");
       imgW = parseInt(rpill.getAttribute("data-w"), 10) || 1024;
       imgH = parseInt(rpill.getAttribute("data-h"), 10) || 1024;
-      return;
-    }
-
-    var actEl = e.target.closest("[data-action]");
-    if (!actEl) return;
-    var act = actEl.getAttribute("data-action");
-
-    if (act === "tab-chat") openTab("chat");
-    else if (act === "tab-image") openTab("image");
-    else if (act === "new-chat") {
-      var nid = "chat-" + Date.now();
-      sessionId = nid; openTab("chat");
-      fetch("/api/sessions/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: userPhone, session_id: nid, title: "گفتگوی جدید" }) }).then(syncSessions).catch(function() {});
-    }
-    else if (act === "clear-history") {
-      fetch("/api/clear_history", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: userPhone, session_id: sessionId }) })
-        .then(function() { byId("chat-box").innerHTML = '<div class="msg-wrapper bot"><div class="msg bot-msg">تاریخچه پاک شد.</div></div>'; }).catch(function() {});
-    }
-    else if (act === "export-txt") {
-      var lines = [];
-      document.querySelectorAll("#chat-box .msg-wrapper").forEach(function(w) {
-        lines.push((w.classList.contains("user") ? "کاربر" : "آرین چت") + ": " + w.querySelector(".msg").innerText.trim());
-      });
-      if (!lines.length) return;
-      var b = new Blob([lines.join("\n\n")], { type: "text/plain;charset=utf-8" });
-      var a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "arian-chat.txt"; a.click();
-    }
-    else if (act === "logout") window.location.href = "/";
-    else if (act === "share") {
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(lastReplyPlain || window.location.href).catch(function() {});
-      alert("کپی شد.");
-    }
-    else if (act === "theme") {
-      document.body.classList.toggle("light-theme");
-      byId("theme-icon").textContent = document.body.classList.contains("light-theme") ? "🌙" : "☀️";
-    }
-    else if (act === "unpin") byId("pinned-bar").classList.add("hidden");
-    else if (act === "stop-speech") {
-      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-      byId("voice-status").textContent = "خواندن صوتی متوقف شد";
-    }
-    else if (act === "clear-draft") { byId("user-msg").value = ""; growBox(byId("user-msg")); }
-    else if (act === "attach") byId("file-input").click();
-    else if (act === "cam-open") {
-      byId("camera-modal").style.display = "flex";
-      navigator.mediaDevices.getUserMedia({ video: true, audio: false }).then(function(st) {
-        camStream = st; byId("camera-stream").srcObject = st;
-      }).catch(function() { byId("camera-modal").style.display = "none"; });
-    }
-    else if (act === "cam-close") {
-      if (camStream) camStream.getTracks().forEach(function(t) { t.stop(); });
-      byId("camera-modal").style.display = "none";
-    }
-    else if (act === "cam-capture") {
-      var v = byId("camera-stream"), cv = document.createElement("canvas");
-      cv.width = v.videoWidth || 640; cv.height = v.videoHeight || 480;
-      cv.getContext("2d").drawImage(v, 0, 0, cv.width, cv.height);
-      compressImg(cv.toDataURL("image/jpeg", 0.85), function(c) { imgsList.push(c); renderThumbs(); });
-      if (camStream) camStream.getTracks().forEach(function(t) { t.stop(); });
-      byId("camera-modal").style.display = "none";
-    }
-    else if (act === "mic") {
-      var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) return;
-      if (recording && rec) { try { rec.stop(); } catch (err) {} recording = false; byId("mic-btn").classList.remove("recording"); return; }
-      rec = new SR(); rec.lang = "fa-IR"; rec.interimResults = true;
-      var base = byId("user-msg").value;
-      rec.onstart = function() { recording = true; byId("mic-btn").classList.add("recording"); byId("voice-status").textContent = "در حال گوش دادن..."; };
-      rec.onresult = function(ev) {
-        var ft = "", it = "";
-        for (var i = ev.resultIndex; i < ev.results.length; i++) {
-          var t = ev.results[i][0].transcript;
-          if (ev.results[i].isFinal) ft += t + " "; else it += t;
-        }
-        byId("user-msg").value = ((base ? base + " " : "") + ft + it).trim();
-        growBox(byId("user-msg"));
-      };
-      rec.onend = function() { recording = false; byId("mic-btn").classList.remove("recording"); byId("voice-status").textContent = "آماده دریافت پیام یا صدا"; };
-      rec.start();
-    }
-    else if (act === "send") sendChat();
-    else if (act === "make-image") {
-      var pr = String((byId("img-prompt") || {}).value || "").trim();
-      var res = byId("image-result");
-      if (!pr) return;
-      res.innerHTML = "<p style='color:var(--text-muted);margin-top:15px;'>در حال رندر تصویر...</p>";
-      fetch("/api/image", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: pr, style: imgStyle, width: imgW, height: imgH, phone: userPhone })
-      }).then(function(r) { return r.json(); }).then(function(d) {
-        if (d && d.status === "success") {
-          res.innerHTML = '<img src="' + d.image_url + '" /><br><a href="' + d.image_url + '" target="_blank" download="arian-ai-image.png" class="download-img-btn">دانلود تصویر</a>';
-          var th = document.createElement("img"); th.src = d.image_url;
-          th.addEventListener("click", function() {
-            res.innerHTML = '<img src="' + d.image_url + '" /><br><a href="' + d.image_url + '" target="_blank" download="arian-ai-image.png" class="download-img-btn">دانلود تصویر</a>';
-          });
-          byId("image-gallery").prepend(th);
-          byId("stat-images").textContent = String(parseInt(byId("stat-images").textContent || "0", 10) + 1);
-        }
-      }).catch(function() {});
-    }
+    });
   });
 
   byId("temp-range").addEventListener("input", function() { byId("temp-val").textContent = this.value; });
