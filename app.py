@@ -251,26 +251,526 @@ header { padding: 11px 16px; border-bottom: 1px solid var(--border-color); displ
 }
 .hidden { display: none !important; }
 </style>
+<script>
+window.arianState = {
+  userName: "کاربر",
+  userPhone: "09000000000",
+  sessionId: "default",
+  imgsList: [],
+  camStream: null,
+  imgStyle: "photorealistic, ultra detailed, 8k, cinematic lighting",
+  imgW: 1024,
+  imgH: 1024,
+  rec: null,
+  recording: false,
+  lastReplyPlain: ""
+};
+
+window.openTab = function(name) {
+  var chatTab = document.getElementById("chat-tab");
+  var imgTab = document.getElementById("image-tab");
+  var navChat = document.getElementById("nav-chat");
+  var navImg = document.getElementById("nav-image");
+  var title = document.getElementById("current-title");
+  if (chatTab) chatTab.classList.remove("active");
+  if (imgTab) imgTab.classList.remove("active");
+  if (navChat) navChat.classList.remove("active");
+  if (navImg) navImg.classList.remove("active");
+  if (name === "chat") {
+    if (chatTab) chatTab.classList.add("active");
+    if (navChat) navChat.classList.add("active");
+    if (title) title.textContent = "چت هوشمند و تحلیل";
+  } else {
+    if (imgTab) imgTab.classList.add("active");
+    if (navImg) navImg.classList.add("active");
+    if (title) title.textContent = "استودیوی رندر تصویر";
+  }
+};
+
+window.growBox = function(el) {
+  if (!el) return;
+  el.style.height = "auto";
+  el.style.height = Math.min(el.scrollHeight, 130) + "px";
+};
+
+window.clearDraft = function() {
+  var ta = document.getElementById("user-msg");
+  if (!ta) return;
+  ta.value = "";
+  window.growBox(ta);
+};
+
+window.usePrompt = function(txt) {
+  var ta = document.getElementById("user-msg");
+  if (!ta) return;
+  ta.value = txt;
+  window.growBox(ta);
+  ta.focus();
+};
+
+window.onMsgKey = function(e) {
+  if (e && e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    window.sendChat();
+  }
+};
+
+window.toggleTheme = function() {
+  document.body.classList.toggle("light-theme");
+  var ic = document.getElementById("theme-icon");
+  if (ic) ic.textContent = document.body.classList.contains("light-theme") ? "🌙" : "☀️";
+};
+
+window.searchChat = function(q) {
+  var s = String(q || "").trim().toLowerCase();
+  var items = document.querySelectorAll("#chat-box .msg-wrapper");
+  for (var i = 0; i < items.length; i++) {
+    var ok = !s || String(items[i].innerText || "").toLowerCase().indexOf(s) !== -1;
+    items[i].classList.toggle("hidden", !ok);
+  }
+};
+
+window.shareReply = function() {
+  var txt = window.arianState.lastReplyPlain || window.location.href;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).catch(function() {});
+  }
+  alert("کپی شد.");
+};
+
+window.stopSpeech = function() {
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  var st = document.getElementById("voice-status");
+  if (st) st.textContent = "خواندن صوتی متوقف شد";
+};
+
+window.pickStyle = function(el, styleVal) {
+  var pills = document.querySelectorAll("#style-pills .style-pill");
+  for (var i = 0; i < pills.length; i++) pills[i].classList.remove("active");
+  if (el) el.classList.add("active");
+  window.arianState.imgStyle = styleVal;
+};
+
+window.pickRatio = function(el, w, h) {
+  var pills = document.querySelectorAll("#ratio-pills .style-pill");
+  for (var i = 0; i < pills.length; i++) pills[i].classList.remove("active");
+  if (el) el.classList.add("active");
+  window.arianState.imgW = w;
+  window.arianState.imgH = h;
+};
+
+window.renderThumbs = function() {
+  var box = document.getElementById("preview-box");
+  var list = window.arianState.imgsList;
+  if (!box) return;
+  box.innerHTML = "";
+  if (!list.length) {
+    box.classList.add("hidden");
+    return;
+  }
+  box.classList.remove("hidden");
+  for (var i = 0; i < list.length; i++) {
+    (function(idx) {
+      var d = document.createElement("div");
+      d.className = "preview-thumb";
+      var im = document.createElement("img");
+      im.src = list[idx];
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "remove-btn";
+      b.textContent = "✕";
+      b.onclick = function() {
+        window.arianState.imgsList.splice(idx, 1);
+        window.renderThumbs();
+      };
+      d.appendChild(im);
+      d.appendChild(b);
+      box.appendChild(d);
+    })(i);
+  }
+};
+
+window.compressImg = function(dataUrl, cb) {
+  var im = new Image();
+  im.onload = function() {
+    var maxS = 1280, w = im.width, h = im.height;
+    if (w > maxS || h > maxS) {
+      if (w > h) { h = Math.round((h * maxS) / w); w = maxS; }
+      else { w = Math.round((w * maxS) / h); h = maxS; }
+    }
+    var cv = document.createElement("canvas");
+    cv.width = w; cv.height = h;
+    cv.getContext("2d").drawImage(im, 0, 0, w, h);
+    cb(cv.toDataURL("image/jpeg", 0.82));
+  };
+  im.src = dataUrl;
+};
+
+window.onFilesSelected = function(inp) {
+  var files = (inp && inp.files) ? inp.files : [];
+  for (var i = 0; i < files.length; i++) {
+    (function(f) {
+      if (!f.type || f.type.indexOf("image/") !== 0) return;
+      var rd = new FileReader();
+      rd.onload = function(ev) {
+        window.compressImg(ev.target.result, function(c) {
+          window.arianState.imgsList.push(c);
+          window.renderThumbs();
+        });
+      };
+      rd.readAsDataURL(f);
+    })(files[i]);
+  }
+  if (inp) inp.value = "";
+};
+
+window.openCam = function() {
+  var modal = document.getElementById("camera-modal");
+  if (!modal) return;
+  modal.style.display = "flex";
+  navigator.mediaDevices.getUserMedia({ video: true, audio: false }).then(function(st) {
+    window.arianState.camStream = st;
+    var vid = document.getElementById("camera-stream");
+    if (vid) vid.srcObject = st;
+  }).catch(function() { modal.style.display = "none"; });
+};
+
+window.camClose = function() {
+  var st = window.arianState.camStream;
+  if (st) st.getTracks().forEach(function(t) { t.stop(); });
+  var modal = document.getElementById("camera-modal");
+  if (modal) modal.style.display = "none";
+};
+
+window.camCapture = function() {
+  var v = document.getElementById("camera-stream");
+  if (!v) return;
+  var cv = document.createElement("canvas");
+  cv.width = v.videoWidth || 640;
+  cv.height = v.videoHeight || 480;
+  cv.getContext("2d").drawImage(v, 0, 0, cv.width, cv.height);
+  window.compressImg(cv.toDataURL("image/jpeg", 0.85), function(c) {
+    window.arianState.imgsList.push(c);
+    window.renderThumbs();
+  });
+  window.camClose();
+};
+
+window.toggleMic = function() {
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var micBtn = document.getElementById("mic-btn");
+  if (!SR) return;
+  if (window.arianState.recording && window.arianState.rec) {
+    try { window.arianState.rec.stop(); } catch (e) {}
+    window.arianState.recording = false;
+    if (micBtn) micBtn.classList.remove("recording");
+    return;
+  }
+  var r = new SR();
+  r.lang = "fa-IR";
+  r.interimResults = true;
+  var base = (document.getElementById("user-msg") || {}).value || "";
+  r.onstart = function() {
+    window.arianState.recording = true;
+    if (micBtn) micBtn.classList.add("recording");
+    var st = document.getElementById("voice-status");
+    if (st) st.textContent = "در حال گوش دادن...";
+  };
+  r.onresult = function(ev) {
+    var ft = "", it = "";
+    for (var i = ev.resultIndex; i < ev.results.length; i++) {
+      var t = ev.results[i][0].transcript;
+      if (ev.results[i].isFinal) ft += t + " ";
+      else it += t;
+    }
+    var ta = document.getElementById("user-msg");
+    if (ta) {
+      ta.value = ((base ? base + " " : "") + ft + it).trim();
+      window.growBox(ta);
+    }
+  };
+  r.onend = function() {
+    window.arianState.recording = false;
+    if (micBtn) micBtn.classList.remove("recording");
+    var st = document.getElementById("voice-status");
+    if (st) st.textContent = "آماده دریافت پیام یا صدا";
+  };
+  window.arianState.rec = r;
+  r.start();
+};
+
+window.addBotMsg = function(box, txt) {
+  if (!box) return;
+  var w = document.createElement("div");
+  w.className = "msg-wrapper bot";
+  var m = document.createElement("div");
+  m.className = "msg bot-msg";
+  m.innerHTML = String(txt || "").split("\n").join("<br>");
+  window.arianState.lastReplyPlain = String(m.innerText || "").split("کلید ")[0].trim();
+
+  var act = document.createElement("div");
+  act.className = "msg-actions";
+  var cp = document.createElement("button");
+  cp.type = "button"; cp.textContent = "کپی";
+  cp.onclick = function() {
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(m.innerText).catch(function() {});
+    cp.textContent = "کپی شد";
+  };
+  var sp = document.createElement("button");
+  sp.type = "button"; sp.textContent = "خواندن";
+  sp.onclick = function() {
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(String(m.innerText || "").split("کلید ")[0]);
+      u.lang = "fa-IR";
+      window.speechSynthesis.speak(u);
+    }
+  };
+  var pn = document.createElement("button");
+  pn.type = "button"; pn.textContent = "پین";
+  pn.onclick = function() {
+    var pt = document.getElementById("pinned-text");
+    var pb = document.getElementById("pinned-bar");
+    if (pt) pt.textContent = "پیام پین‌شده: " + String(m.innerText || "").trim();
+    if (pb) pb.classList.remove("hidden");
+  };
+  act.appendChild(cp); act.appendChild(sp); act.appendChild(pn);
+  w.appendChild(m); w.appendChild(act);
+  box.appendChild(w);
+};
+
+window.renderSessionList = function(arr) {
+  var list = document.getElementById("sessions-list");
+  if (!list) return;
+  list.innerHTML = "";
+  for (var i = 0; i < arr.length; i++) {
+    (function(s) {
+      var row = document.createElement("div");
+      row.className = "session-item" + (s.id === window.arianState.sessionId ? " active" : "");
+      var sp = document.createElement("span");
+      sp.className = "session-title";
+      sp.textContent = s.title;
+      sp.onclick = function() {
+        window.arianState.sessionId = s.id;
+        window.openTab("chat");
+        window.syncSessions();
+      };
+      var dl = document.createElement("button");
+      dl.type = "button"; dl.className = "session-del"; dl.textContent = "✕";
+      dl.onclick = function(ev) {
+        ev.stopPropagation();
+        fetch("/api/sessions/delete", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ phone: window.arianState.userPhone, session_id: s.id })
+        }).then(function() {
+          if (window.arianState.sessionId === s.id) window.arianState.sessionId = "default";
+          window.syncSessions();
+        }).catch(function() {});
+      };
+      row.appendChild(sp); row.appendChild(dl);
+      list.appendChild(row);
+    })(arr[i]);
+  }
+};
+
+window.syncHistory = function() {
+  fetch("/api/get_history", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ phone: window.arianState.userPhone, session_id: window.arianState.sessionId })
+  })
+  .then(function(r) { return r.json(); })
+  .then(function(d) {
+    var box = document.getElementById("chat-box");
+    if (box && d && d.status === "success" && d.history && d.history.length > 0) {
+      box.innerHTML = "";
+      for (var i = 0; i < d.history.length; i++) {
+        if (d.history[i].role === "user") {
+          box.innerHTML += '<div class="msg-wrapper user"><div class="msg user-msg">' + d.history[i].content + '</div></div>';
+        } else {
+          window.addBotMsg(box, d.history[i].content);
+        }
+      }
+      box.scrollTop = box.scrollHeight;
+    }
+  }).catch(function() {});
+};
+
+window.syncSessions = function() {
+  fetch("/api/sessions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ phone: window.arianState.userPhone })
+  })
+  .then(function(r) { return r.json(); })
+  .then(function(d) {
+    if (d && d.sessions && d.sessions.length > 0) {
+      var found = false;
+      for (var i = 0; i < d.sessions.length; i++) {
+        if (d.sessions[i].id === window.arianState.sessionId) found = true;
+      }
+      if (!found) window.arianState.sessionId = d.sessions[0].id;
+      window.renderSessionList(d.sessions);
+    }
+    window.syncHistory();
+  }).catch(function() {});
+};
+
+window.newChatAction = function() {
+  var nid = "chat-" + Date.now();
+  window.arianState.sessionId = nid;
+  window.openTab("chat");
+  fetch("/api/sessions/create", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ phone: window.arianState.userPhone, session_id: nid, title: "گفتگوی جدید" })
+  }).then(window.syncSessions).catch(function() {});
+};
+
+window.clearChatHistory = function() {
+  fetch("/api/clear_history", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ phone: window.arianState.userPhone, session_id: window.arianState.sessionId })
+  }).then(function() {
+    var box = document.getElementById("chat-box");
+    if (box) box.innerHTML = '<div class="msg-wrapper bot"><div class="msg bot-msg">تاریخچه پاک شد.</div></div>';
+  }).catch(function() {});
+};
+
+window.exportChatTxt = function() {
+  var lines = [];
+  var ws = document.querySelectorAll("#chat-box .msg-wrapper");
+  for (var i = 0; i < ws.length; i++) {
+    var m = ws[i].querySelector(".msg");
+    if (m) lines.push((ws[i].classList.contains("user") ? "کاربر" : "آرین چت") + ": " + String(m.innerText || "").trim());
+  }
+  if (!lines.length) return;
+  var b = new Blob([lines.join("\n\n")], { type: "text/plain;charset=utf-8" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(b);
+  a.download = "arian-chat.txt";
+  a.click();
+};
+
+window.sendChat = function() {
+  var ta = document.getElementById("user-msg");
+  var box = document.getElementById("chat-box");
+  if (!ta || !box) return;
+  var txt = String(ta.value || "").trim();
+  if (!txt && !window.arianState.imgsList.length) return;
+
+  var wb = document.getElementById("welcome-box");
+  if (wb) wb.remove();
+
+  var curImgs = window.arianState.imgsList.slice();
+  var ih = "";
+  if (curImgs.length) {
+    ih = '<div class="msg-images">' + curImgs.map(function(s) { return '<img src="' + s + '">'; }).join("") + '</div>';
+  }
+  box.innerHTML += '<div class="msg-wrapper user"><div class="msg user-msg">' + txt.split("\n").join("<br>") + ih + '</div></div>';
+  ta.value = "";
+  ta.style.height = "43px";
+  window.arianState.imgsList = [];
+  window.renderThumbs();
+
+  var tid = "t-" + Date.now();
+  box.innerHTML += '<div id="' + tid + '" class="msg-wrapper bot"><div class="msg bot-msg">در حال پردازش...</div></div>';
+  box.scrollTop = box.scrollHeight;
+  var st = document.getElementById("voice-status");
+  if (st) st.textContent = "در حال دریافت پاسخ...";
+
+  fetch("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      phone: window.arianState.userPhone,
+      session_id: window.arianState.sessionId,
+      message: txt,
+      images: curImgs,
+      mode: (document.getElementById("ai-mode") || {}).value || "general",
+      temperature: parseFloat(((document.getElementById("temp-range") || {}).value) || "0.7")
+    })
+  })
+  .then(function(r) { return r.json(); })
+  .then(function(d) {
+    if (st) st.textContent = "آماده دریافت پیام یا صدا";
+    var te = document.getElementById(tid);
+    if (te) te.remove();
+    if (d && d.status === "success") {
+      window.addBotMsg(box, d.reply);
+      var stat = document.getElementById("stat-texts");
+      if (stat) stat.textContent = String(parseInt(stat.textContent || "0", 10) + 1);
+      box.scrollTop = box.scrollHeight;
+      window.syncSessions();
+    } else {
+      box.innerHTML += '<div class="msg-wrapper bot"><div class="msg bot-msg" style="color:#f87171;">خطا: ' + ((d && d.message) || "نامشخص") + '</div></div>';
+    }
+  })
+  .catch(function() {
+    if (st) st.textContent = "آماده دریافت پیام یا صدا";
+    var te = document.getElementById(tid);
+    if (te) te.remove();
+    box.innerHTML += '<div class="msg-wrapper bot"><div class="msg bot-msg" style="color:#f87171;">خطا در ارتباط با سرور.</div></div>';
+  });
+};
+
+window.makeImage = function() {
+  var prInp = document.getElementById("img-prompt");
+  var res = document.getElementById("image-result");
+  if (!prInp || !res) return;
+  var pr = String(prInp.value || "").trim();
+  if (!pr) return;
+  res.innerHTML = "<p style='color:var(--text-muted);margin-top:15px;'>در حال رندر تصویر...</p>";
+  fetch("/api/image", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      prompt: pr,
+      style: window.arianState.imgStyle,
+      width: window.arianState.imgW,
+      height: window.arianState.imgH,
+      phone: window.arianState.userPhone
+    })
+  })
+  .then(function(r) { return r.json(); })
+  .then(function(d) {
+    if (d && d.status === "success") {
+      res.innerHTML = '<img src="' + d.image_url + '" /><br><a href="' + d.image_url + '" target="_blank" download="arian-ai-image.png" class="download-img-btn">دانلود تصویر</a>';
+      var th = document.createElement("img");
+      th.src = d.image_url;
+      th.onclick = function() {
+        res.innerHTML = '<img src="' + d.image_url + '" /><br><a href="' + d.image_url + '" target="_blank" download="arian-ai-image.png" class="download-img-btn">دانلود تصویر</a>';
+      };
+      var gal = document.getElementById("image-gallery");
+      if (gal) gal.prepend(th);
+      var si = document.getElementById("stat-images");
+      if (si) si.textContent = String(parseInt(si.textContent || "0", 10) + 1);
+    }
+  }).catch(function() {});
+};
+</script>
 </head>
 <body>
 <div id="camera-modal">
 <video id="camera-stream" autoplay playsinline></video>
 <div class="camera-actions">
-<button type="button" class="send-btn" onclick="camCapture()">ثبت عکس</button>
-<button type="button" class="send-btn" style="background:#ef4444;" onclick="camClose()">بستن</button>
+<button type="button" class="send-btn" onclick="window.camCapture()">ثبت عکس</button>
+<button type="button" class="send-btn" style="background:#ef4444;" onclick="window.camClose()">بستن</button>
 </div>
 </div>
 
 <aside id="sidebar">
 <div class="brand"><div class="ai-quantum-logo"></div><span>هوش مصنوعی آرین</span></div>
-<button type="button" class="new-chat-btn" onclick="newChatAction()"><span>+ گفتگوی جدید</span></button>
+<button type="button" class="new-chat-btn" onclick="window.newChatAction()"><span>+ گفتگوی جدید</span></button>
 <div class="sessions-list" id="sessions-list"></div>
 <ul class="menu-list">
-<li class="menu-item active" id="nav-chat" onclick="openTab('chat')"><span>چت هوشمند</span></li>
-<li class="menu-item" id="nav-image" onclick="openTab('image')"><span>استودیوی تصویر</span></li>
+<li class="menu-item active" id="nav-chat" onclick="window.openTab('chat')"><span>چت هوشمند</span></li>
+<li class="menu-item" id="nav-image" onclick="window.openTab('image')"><span>استودیوی تصویر</span></li>
 <div class="menu-divider"></div>
-<li class="menu-item" onclick="exportChatTxt()"><span>خروجی متن گفتگو</span></li>
-<li class="menu-item" onclick="clearChatHistory()"><span>پاک کردن گفتگو</span></li>
+<li class="menu-item" onclick="window.exportChatTxt()"><span>خروجی متن گفتگو</span></li>
+<li class="menu-item" onclick="window.clearChatHistory()"><span>پاک کردن گفتگو</span></li>
 </ul>
 <div class="option-box">
 <label for="temp-range"><span>خلاقیت پاسخ:</span><span id="temp-val">0.7</span></label>
@@ -288,7 +788,7 @@ header { padding: 11px 16px; border-bottom: 1px solid var(--border-color); displ
 <header>
 <h3 id="current-title" style="font-size:15px;">چت هوشمند و تحلیل</h3>
 <div class="header-controls">
-<input type="text" id="chat-search" class="search-input" placeholder="جستجو در چت..." oninput="searchChat(this.value)">
+<input type="text" id="chat-search" class="search-input" placeholder="جستجو در چت..." oninput="window.searchChat(this.value)">
 <select id="ai-mode" class="mode-select">
 <option value="general">دستیار همه‌کاره</option>
 <option value="coder">برنامه‌نویس حرفه‌ای</option>
@@ -297,8 +797,8 @@ header { padding: 11px 16px; border-bottom: 1px solid var(--border-color); displ
 <option value="analyst">تحلیل‌گر دقیق</option>
 <option value="concise">کوتاه و مستقیم</option>
 </select>
-<button type="button" class="header-icon-btn" onclick="shareReply()"><span class="share-label">اشتراک</span></button>
-<button type="button" class="header-icon-btn" onclick="toggleTheme()"><span id="theme-icon">☀️</span></button>
+<button type="button" class="header-icon-btn" onclick="window.shareReply()"><span class="share-label">اشتراک</span></button>
+<button type="button" class="header-icon-btn" onclick="window.toggleTheme()"><span id="theme-icon">☀️</span></button>
 <div class="user-badge"><span id="display-name">کاربر</span></div>
 </div>
 </header>
@@ -314,10 +814,10 @@ header { padding: 11px 16px; border-bottom: 1px solid var(--border-color); displ
 <h2>سلام! چطور می‌توانم کمکتان کنم؟</h2>
 <p>چند عکس بفرستید، با صدا تایپ کنید، حالت پاسخ را تغییر دهید یا از پیشنهادهای زیر شروع کنید:</p>
 <div class="quick-prompts">
-<div class="prompt-chip" onclick="usePrompt('این تصاویر را با هم مقایسه کن و نکات مهمشان را بگو.')">مقایسه و تحلیل چند تصویر</div>
-<div class="prompt-chip" onclick="usePrompt('یک ایده خلاقانه برای کسب‌وکار یا تولید محتوا به من بده.')">ایده‌پردازی خلاقانه</div>
-<div class="prompt-chip" onclick="usePrompt('این متن یا کد را بررسی کن و نسخه بهینه‌ترش را بنویس:')">بررسی و اصلاح کد یا متن</div>
-<div class="prompt-chip" onclick="usePrompt('یک برنامه روزانه منظم برای مطالعه و کار به من پیشنهاد بده.')">برنامه‌ریزی روزانه</div>
+<div class="prompt-chip" onclick="window.usePrompt('این تصاویر را با هم مقایسه کن و نکات مهمشان را بگو.')">مقایسه و تحلیل چند تصویر</div>
+<div class="prompt-chip" onclick="window.usePrompt('یک ایده خلاقانه برای کسب‌وکار یا تولید محتوا به من بده.')">ایده‌پردازی خلاقانه</div>
+<div class="prompt-chip" onclick="window.usePrompt('این متن یا کد را بررسی کن و نسخه بهینه‌ترش را بنویس:')">بررسی و اصلاح کد یا متن</div>
+<div class="prompt-chip" onclick="window.usePrompt('یک برنامه روزانه منظم برای مطالعه و کار به من پیشنهاد بده.')">برنامه‌ریزی روزانه</div>
 </div>
 </div>
 </div>
@@ -326,18 +826,18 @@ header { padding: 11px 16px; border-bottom: 1px solid var(--border-color); displ
 <div class="status-hint">
 <span id="voice-status">آماده دریافت پیام یا صدا</span>
 <div>
-<button type="button" class="mini-link-btn" onclick="stopSpeech()">توقف خواندن</button>
-<button type="button" class="mini-link-btn" onclick="clearDraft()">پاک‌سازی متن</button>
+<button type="button" class="mini-link-btn" onclick="window.stopSpeech()">توقف خواندن</button>
+<button type="button" class="mini-link-btn" onclick="window.clearDraft()">پاک‌سازی متن</button>
 </div>
 </div>
 <div id="preview-box" class="preview-container hidden"></div>
 <div class="chat-input-area">
-<input type="file" id="file-input" accept="image/*" multiple class="hidden" onchange="onFilesSelected(this)">
+<input type="file" id="file-input" accept="image/*" multiple class="hidden" onchange="window.onFilesSelected(this)">
 <button type="button" class="icon-btn" onclick="document.getElementById('file-input').click()">📎</button>
-<button type="button" class="icon-btn" onclick="openCam()">📷</button>
-<button type="button" class="icon-btn" id="mic-btn" onclick="toggleMic()">🎤</button>
-<textarea id="user-msg" rows="1" placeholder="پیام خود را بنویسید..." oninput="growBox(this)" onkeydown="onMsgKey(event)"></textarea>
-<button type="button" class="send-btn" onclick="sendChat()">ارسال</button>
+<button type="button" class="icon-btn" onclick="window.openCam()">📷</button>
+<button type="button" class="icon-btn" id="mic-btn" onclick="window.toggleMic()">🎤</button>
+<textarea id="user-msg" rows="1" placeholder="پیام خود را بنویسید..." oninput="window.growBox(this)" onkeydown="window.onMsgKey(event)"></textarea>
+<button type="button" class="send-btn" onclick="window.sendChat()">ارسال</button>
 </div>
 </div>
 </div>
@@ -349,18 +849,18 @@ header { padding: 11px 16px; border-bottom: 1px solid var(--border-color); displ
 <p style="color:var(--text-muted);margin-bottom:13px;font-size:13px;">ایده را به فارسی بنویسید، سبک و نسبت تصویر را انتخاب کنید:</p>
 <input type="text" id="img-prompt" placeholder="مثلاً: یک فضانورد ایرانی روی مریخ در غروب آفتاب...">
 <div class="style-pills" id="style-pills">
-<div class="style-pill active" onclick="pickStyle(this,'photorealistic, ultra detailed, 8k, cinematic lighting')">واقع‌گرایانه</div>
-<div class="style-pill" onclick="pickStyle(this,'anime style, vibrant colors, studio ghibli inspired, detailed')">انیمه</div>
-<div class="style-pill" onclick="pickStyle(this,'3d render, unreal engine 5, octane render, smooth lighting')">سه‌بعدی</div>
-<div class="style-pill" onclick="pickStyle(this,'cyberpunk, neon lights, futuristic city, sci-fi')">سایبرپانک</div>
-<div class="style-pill" onclick="pickStyle(this,'digital oil painting, artistic brushstrokes, masterpiece')">نقاشی دیجیتال</div>
+<div class="style-pill active" onclick="window.pickStyle(this,'photorealistic, ultra detailed, 8k, cinematic lighting')">واقع‌گرایانه</div>
+<div class="style-pill" onclick="window.pickStyle(this,'anime style, vibrant colors, studio ghibli inspired, detailed')">انیمه</div>
+<div class="style-pill" onclick="window.pickStyle(this,'3d render, unreal engine 5, octane render, smooth lighting')">سه‌بعدی</div>
+<div class="style-pill" onclick="window.pickStyle(this,'cyberpunk, neon lights, futuristic city, sci-fi')">سایبرپانک</div>
+<div class="style-pill" onclick="window.pickStyle(this,'digital oil painting, artistic brushstrokes, masterpiece')">نقاشی دیجیتال</div>
 </div>
 <div class="style-pills" id="ratio-pills">
-<div class="style-pill active" onclick="pickRatio(this,1024,1024)">مربعی</div>
-<div class="style-pill" onclick="pickRatio(this,768,1280)">عمودی</div>
-<div class="style-pill" onclick="pickRatio(this,1280,768)">افقی</div>
+<div class="style-pill active" onclick="window.pickRatio(this,1024,1024)">مربعی</div>
+<div class="style-pill" onclick="window.pickRatio(this,768,1280)">عمودی</div>
+<div class="style-pill" onclick="window.pickRatio(this,1280,768)">افقی</div>
 </div>
-<button type="button" class="studio-btn" onclick="makeImage()">ساخت و رندر تصویر</button>
+<button type="button" class="studio-btn" onclick="window.makeImage()">ساخت و رندر تصویر</button>
 <div id="image-result"></div>
 <div class="gallery-grid" id="image-gallery"></div>
 </div>
@@ -369,411 +869,29 @@ header { padding: 11px 16px; border-bottom: 1px solid var(--border-color); displ
 </main>
 
 <script>
-var params = new URLSearchParams(window.location.search);
-var userName = params.get("name") || "کاربر";
-var userPhone = params.get("phone") || "09000000000";
-var sessionId = "default";
-var imgsList = [];
-var camStream = null;
-var imgStyle = "photorealistic, ultra detailed, 8k, cinematic lighting";
-var imgW = 1024;
-var imgH = 1024;
-var rec = null;
-var recording = false;
-var lastReplyPlain = "";
-
-document.getElementById("display-name").textContent = userName;
-
-function openTab(name) {
-  document.getElementById("chat-tab").classList.remove("active");
-  document.getElementById("image-tab").classList.remove("active");
-  document.getElementById("nav-chat").classList.remove("active");
-  document.getElementById("nav-image").classList.remove("active");
-  if (name === "chat") {
-    document.getElementById("chat-tab").classList.add("active");
-    document.getElementById("nav-chat").classList.add("active");
-    document.getElementById("current-title").textContent = "چت هوشمند و تحلیل";
-  } else {
-    document.getElementById("image-tab").classList.add("active");
-    document.getElementById("nav-image").classList.add("active");
-    document.getElementById("current-title").textContent = "استودیوی رندر تصویر";
-  }
-}
-
-function growBox(el) {
-  el.style.height = "auto";
-  el.style.height = Math.min(el.scrollHeight, 130) + "px";
-}
-
-function clearDraft() {
-  var ta = document.getElementById("user-msg");
-  ta.value = "";
-  growBox(ta);
-}
-
-function usePrompt(txt) {
-  var ta = document.getElementById("user-msg");
-  ta.value = txt;
-  growBox(ta);
-  ta.focus();
-}
-
-function onMsgKey(e) {
-  if (e.key === "Enter" && !e.shiftKey) {
-    e.preventDefault();
-    sendChat();
-  }
-}
-
-function toggleTheme() {
-  document.body.classList.toggle("light-theme");
-  document.getElementById("theme-icon").textContent = document.body.classList.contains("light-theme") ? "🌙" : "☀️";
-}
-
-function searchChat(q) {
-  var s = (q || "").trim().toLowerCase();
-  var items = document.querySelectorAll("#chat-box .msg-wrapper");
-  for (var i = 0; i < items.length; i++) {
-    var ok = !s || (items[i].innerText || "").toLowerCase().indexOf(s) !== -1;
-    items[i].classList.toggle("hidden", !ok);
-  }
-}
-
-function shareReply() {
-  if (navigator.clipboard) navigator.clipboard.writeText(lastReplyPlain || window.location.href);
-  alert("کپی شد.");
-}
-
-function stopSpeech() {
-  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-  document.getElementById("voice-status").textContent = "خواندن صوتی متوقف شد";
-}
-
-function pickStyle(el, st) {
-  var pills = document.querySelectorAll("#style-pills .style-pill");
-  for (var i = 0; i < pills.length; i++) pills[i].classList.remove("active");
-  el.classList.add("active");
-  imgStyle = st;
-}
-
-function pickRatio(el, w, h) {
-  var pills = document.querySelectorAll("#ratio-pills .style-pill");
-  for (var i = 0; i < pills.length; i++) pills[i].classList.remove("active");
-  el.classList.add("active");
-  imgW = w;
-  imgH = h;
-}
-
-function renderThumbs() {
-  var box = document.getElementById("preview-box");
-  box.innerHTML = "";
-  if (!imgsList.length) {
-    box.classList.add("hidden");
-    return;
-  }
-  box.classList.remove("hidden");
-  for (var i = 0; i < imgsList.length; i++) {
-    (function(idx) {
-      var d = document.createElement("div");
-      d.className = "preview-thumb";
-      var im = document.createElement("img");
-      im.src = imgsList[idx];
-      var b = document.createElement("button");
-      b.type = "button";
-      b.className = "remove-btn";
-      b.textContent = "✕";
-      b.onclick = function() { imgsList.splice(idx, 1); renderThumbs(); };
-      d.appendChild(im);
-      d.appendChild(b);
-      box.appendChild(d);
-    })(i);
-  }
-}
-
-function compressImg(dataUrl, cb) {
-  var im = new Image();
-  im.onload = function() {
-    var maxS = 1280, w = im.width, h = im.height;
-    if (w > maxS || h > maxS) {
-      if (w > h) { h = Math.round((h * maxS) / w); w = maxS; }
-      else { w = Math.round((w * maxS) / h); h = maxS; }
-    }
-    var cv = document.createElement("canvas");
-    cv.width = w; cv.height = h;
-    cv.getContext("2d").drawImage(im, 0, 0, w, h);
-    cb(cv.toDataURL("image/jpeg", 0.82));
-  };
-  im.src = dataUrl;
-}
-
-function onFilesSelected(inp) {
-  var files = inp.files || [];
-  for (var i = 0; i < files.length; i++) {
-    (function(f) {
-      if (!f.type || f.type.indexOf("image/") !== 0) return;
-      var rd = new FileReader();
-      rd.onload = function(ev) {
-        compressImg(ev.target.result, function(c) { imgsList.push(c); renderThumbs(); });
-      };
-      rd.readAsDataURL(f);
-    })(files[i]);
-  }
-  inp.value = "";
-}
-
-function openCam() {
-  document.getElementById("camera-modal").style.display = "flex";
-  navigator.mediaDevices.getUserMedia({ video: true, audio: false }).then(function(st) {
-    camStream = st;
-    document.getElementById("camera-stream").srcObject = st;
-  }).catch(function() { document.getElementById("camera-modal").style.display = "none"; });
-}
-
-function camClose() {
-  if (camStream) camStream.getTracks().forEach(function(t) { t.stop(); });
-  document.getElementById("camera-modal").style.display = "none";
-}
-
-function camCapture() {
-  var v = document.getElementById("camera-stream");
-  var cv = document.createElement("canvas");
-  cv.width = v.videoWidth; cv.height = v.videoHeight;
-  cv.getContext("2d").drawImage(v, 0, 0, cv.width, cv.height);
-  compressImg(cv.toDataURL("image/jpeg", 0.85), function(c) { imgsList.push(c); renderThumbs(); });
-  camClose();
-}
-
-function toggleMic() {
-  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) return;
-  if (recording && rec) {
-    try { rec.stop(); } catch (e) {}
-    recording = false;
-    document.getElementById("mic-btn").classList.remove("recording");
-    return;
-  }
-  rec = new SR();
-  rec.lang = "fa-IR";
-  rec.interimResults = true;
-  var base = document.getElementById("user-msg").value;
-  rec.onstart = function() { recording = true; document.getElementById("mic-btn").classList.add("recording"); document.getElementById("voice-status").textContent = "در حال گوش دادن..."; };
-  rec.onresult = function(ev) {
-    var ft = "", it = "";
-    for (var i = ev.resultIndex; i < ev.results.length; i++) {
-      var t = ev.results[i][0].transcript;
-      if (ev.results[i].isFinal) ft += t + " ";
-      else it += t;
-    }
-    var ta = document.getElementById("user-msg");
-    ta.value = ((base ? base + " " : "") + ft + it).trim();
-    growBox(ta);
-  };
-  rec.onend = function() { recording = false; document.getElementById("mic-btn").classList.remove("recording"); document.getElementById("voice-status").textContent = "آماده دریافت پیام یا صدا"; };
-  rec.start();
-}
-
-function addBotMsg(box, txt) {
-  var w = document.createElement("div");
-  w.className = "msg-wrapper bot";
-  var m = document.createElement("div");
-  m.className = "msg bot-msg";
-  m.innerHTML = String(txt || "").split("\n").join("<br>");
-  lastReplyPlain = (m.innerText || "").split("کلید ")[0].trim();
-
-  var act = document.createElement("div");
-  act.className = "msg-actions";
-  var cp = document.createElement("button");
-  cp.type = "button"; cp.textContent = "کپی";
-  cp.onclick = function() { if (navigator.clipboard) navigator.clipboard.writeText(m.innerText); cp.textContent = "کپی شد"; };
-  var sp = document.createElement("button");
-  sp.type = "button"; sp.textContent = "خواندن";
-  sp.onclick = function() {
-    if ("speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-      var u = new SpeechSynthesisUtterance((m.innerText || "").split("کلید ")[0]);
-      u.lang = "fa-IR";
-      window.speechSynthesis.speak(u);
-    }
-  };
-  var pn = document.createElement("button");
-  pn.type = "button"; pn.textContent = "پین";
-  pn.onclick = function() {
-    document.getElementById("pinned-text").textContent = "پیام پین‌شده: " + m.innerText.trim();
-    document.getElementById("pinned-bar").classList.remove("hidden");
-  };
-  act.appendChild(cp); act.appendChild(sp); act.appendChild(pn);
-  w.appendChild(m); w.appendChild(act);
-  box.appendChild(w);
-}
-
-function renderSessionList(arr) {
-  var list = document.getElementById("sessions-list");
-  list.innerHTML = "";
-  for (var i = 0; i < arr.length; i++) {
-    (function(s) {
-      var row = document.createElement("div");
-      row.className = "session-item" + (s.id === sessionId ? " active" : "");
-      var sp = document.createElement("span");
-      sp.className = "session-title";
-      sp.textContent = s.title;
-      sp.onclick = function() { sessionId = s.id; openTab("chat"); syncSessions(); };
-      var dl = document.createElement("button");
-      dl.type = "button"; dl.className = "session-del"; dl.textContent = "✕";
-      dl.onclick = function(ev) {
-        ev.stopPropagation();
-        fetch("/api/sessions/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: userPhone, session_id: s.id }) })
-          .then(function() { if (sessionId === s.id) sessionId = "default"; syncSessions(); });
-      };
-      row.appendChild(sp); row.appendChild(dl);
-      list.appendChild(row);
-    })(arr[i]);
-  }
-}
-
-function syncHistory() {
-  fetch("/api/get_history", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: userPhone, session_id: sessionId }) })
-    .then(function(r) { return r.json(); })
-    .then(function(d) {
-      var box = document.getElementById("chat-box");
-      if (d && d.status === "success" && d.history && d.history.length > 0) {
-        box.innerHTML = "";
-        for (var i = 0; i < d.history.length; i++) {
-          if (d.history[i].role === "user") box.innerHTML += '<div class="msg-wrapper user"><div class="msg user-msg">' + d.history[i].content + '</div></div>';
-          else addBotMsg(box, d.history[i].content);
-        }
-        box.scrollTop = box.scrollHeight;
-      }
-    }).catch(function() {});
-}
-
-function syncSessions() {
-  fetch("/api/sessions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: userPhone }) })
-    .then(function(r) { return r.json(); })
-    .then(function(d) {
-      if (d && d.sessions && d.sessions.length > 0) {
-        var found = false;
-        for (var i = 0; i < d.sessions.length; i++) if (d.sessions[i].id === sessionId) found = true;
-        if (!found) sessionId = d.sessions[0].id;
-        renderSessionList(d.sessions);
-      }
-      syncHistory();
-    }).catch(function() {});
-}
-
-function newChatAction() {
-  var nid = "chat-" + Date.now();
-  sessionId = nid;
-  openTab("chat");
-  fetch("/api/sessions/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: userPhone, session_id: nid, title: "گفتگوی جدید" }) })
-    .then(syncSessions).catch(function() {});
-}
-
-function clearChatHistory() {
-  fetch("/api/clear_history", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: userPhone, session_id: sessionId }) })
-    .then(function() { document.getElementById("chat-box").innerHTML = '<div class="msg-wrapper bot"><div class="msg bot-msg">تاریخچه پاک شد.</div></div>'; })
-    .catch(function() {});
-}
-
-function exportChatTxt() {
-  var lines = [];
-  var ws = document.querySelectorAll("#chat-box .msg-wrapper");
-  for (var i = 0; i < ws.length; i++) {
-    lines.push((ws[i].classList.contains("user") ? "کاربر" : "آرین چت") + ": " + ws[i].querySelector(".msg").innerText.trim());
-  }
-  if (!lines.length) return;
-  var b = new Blob([lines.join("\n\n")], { type: "text/plain;charset=utf-8" });
-  var a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "arian-chat.txt"; a.click();
-}
-
-function sendChat() {
-  var ta = document.getElementById("user-msg");
-  var box = document.getElementById("chat-box");
-  var txt = (ta.value || "").trim();
-  if (!txt && !imgsList.length) return;
-  var wb = document.getElementById("welcome-box");
-  if (wb) wb.remove();
-
-  var curImgs = imgsList.slice();
-  var ih = "";
-  if (curImgs.length) {
-    ih = '<div class="msg-images">' + curImgs.map(function(s) { return '<img src="' + s + '">'; }).join("") + '</div>';
-  }
-  box.innerHTML += '<div class="msg-wrapper user"><div class="msg user-msg">' + txt.split("\n").join("<br>") + ih + '</div></div>';
-  ta.value = ""; ta.style.height = "43px";
-  imgsList = []; renderThumbs();
-
-  var tid = "t-" + Date.now();
-  box.innerHTML += '<div id="' + tid + '" class="msg-wrapper bot"><div class="msg bot-msg">در حال پردازش...</div></div>';
-  box.scrollTop = box.scrollHeight;
-  document.getElementById("voice-status").textContent = "در حال دریافت پاسخ...";
-
-  fetch("/api/chat", {
+(function() {
+  var params = new URLSearchParams(window.location.search);
+  window.arianState.userName = params.get("name") || "کاربر";
+  window.arianState.userPhone = params.get("phone") || "09000000000";
+  var dn = document.getElementById("display-name");
+  if (dn) dn.textContent = window.arianState.userName;
+  window.renderSessionList([{ id: "default", title: "گفتگوی اول" }]);
+  fetch("/api/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      phone: userPhone,
-      session_id: sessionId,
-      message: txt,
-      images: curImgs,
-      mode: document.getElementById("ai-mode").value,
-      temperature: parseFloat(document.getElementById("temp-range").value || "0.7")
-    })
+    body: JSON.stringify({ name: window.arianState.userName, phone: window.arianState.userPhone })
   })
-  .then(function(r) { return r.json(); })
-  .then(function(d) {
-    document.getElementById("voice-status").textContent = "آماده دریافت پیام یا صدا";
-    var te = document.getElementById(tid); if (te) te.remove();
-    if (d && d.status === "success") {
-      addBotMsg(box, d.reply);
-      var st = document.getElementById("stat-texts");
-      st.textContent = parseInt(st.textContent || "0", 10) + 1;
-      box.scrollTop = box.scrollHeight;
-      syncSessions();
-    } else {
-      box.innerHTML += '<div class="msg-wrapper bot"><div class="msg bot-msg" style="color:#f87171;">خطا: ' + ((d && d.message) || "نامشخص") + '</div></div>';
-    }
-  })
-  .catch(function() {
-    document.getElementById("voice-status").textContent = "آماده دریافت پیام یا صدا";
-    var te = document.getElementById(tid); if (te) te.remove();
-    box.innerHTML += '<div class="msg-wrapper bot"><div class="msg bot-msg" style="color:#f87171;">خطا در ارتباط با سرور.</div></div>';
-  });
-}
-
-function makeImage() {
-  var pr = (document.getElementById("img-prompt").value || "").trim();
-  var res = document.getElementById("image-result");
-  if (!pr) return;
-  res.innerHTML = "<p style='color:var(--text-muted);margin-top:15px;'>در حال رندر تصویر...</p>";
-  fetch("/api/image", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt: pr, style: imgStyle, width: imgW, height: imgH, phone: userPhone })
-  })
-  .then(function(r) { return r.json(); })
-  .then(function(d) {
-    if (d && d.status === "success") {
-      res.innerHTML = '<img src="' + d.image_url + '" /><br><a href="' + d.image_url + '" target="_blank" download="arian-ai-image.png" class="download-img-btn">دانلود تصویر</a>';
-      var th = document.createElement("img");
-      th.src = d.image_url;
-      th.onclick = function() { res.innerHTML = '<img src="' + d.image_url + '" /><br><a href="' + d.image_url + '" target="_blank" download="arian-ai-image.png" class="download-img-btn">دانلود تصویر</a>'; };
-      document.getElementById("image-gallery").prepend(th);
-      var si = document.getElementById("stat-images");
-      si.textContent = parseInt(si.textContent || "0", 10) + 1;
-    }
-  }).catch(function() {});
-}
-
-renderSessionList([{ id: "default", title: "گفتگوی اول" }]);
-fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: userName, phone: userPhone }) })
   .then(function(r) { return r.json(); })
   .then(function(d) {
     if (d) {
-      document.getElementById("stat-texts").textContent = d.text_count || 0;
-      document.getElementById("stat-images").textContent = d.image_count || 0;
+      var st = document.getElementById("stat-texts");
+      var si = document.getElementById("stat-images");
+      if (st) st.textContent = String(d.text_count || 0);
+      if (si) si.textContent = String(d.image_count || 0);
     }
-    syncSessions();
+    window.syncSessions();
   }).catch(function() {});
+})();
 </script>
 </body>
 </html>"""
