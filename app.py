@@ -550,12 +550,7 @@ HTML_TEMPLATE = """
                 }
             }
 
-            function doLogin() {
-                var nEl = byId("name-input");
-                var pEl = byId("phone-input");
-                var name = (nEl && nEl.value ? nEl.value : "").trim() || "کاربر";
-                var phone = (pEl && pEl.value ? pEl.value : "").trim() || "09000000000";
-
+            function openMainWorkspace(name, phone) {
                 currentUserName = name;
                 currentUserPhone = phone;
 
@@ -590,6 +585,14 @@ HTML_TEMPLATE = """
                     loadSessions();
                 })
                 .catch(function() {});
+            }
+
+            function doLogin() {
+                var nEl = byId("name-input");
+                var pEl = byId("phone-input");
+                var name = (nEl && nEl.value ? nEl.value : "").trim() || "کاربر";
+                var phone = (pEl && pEl.value ? pEl.value : "").trim() || "09000000000";
+                openMainWorkspace(name, phone);
             }
 
             function switchTab(tabName) {
@@ -877,6 +880,11 @@ HTML_TEMPLATE = """
                 var chatBox = byId("chat-box");
                 var text = (input.value || "").trim();
                 if (!text && !selectedBase64Images.length) return;
+
+                if (!currentUserPhone) {
+                    currentUserName = "کاربر";
+                    currentUserPhone = "09000000000";
+                }
 
                 var welcomeBox = byId("welcome-box");
                 if (welcomeBox) welcomeBox.remove();
