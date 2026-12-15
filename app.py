@@ -141,6 +141,7 @@ HTML_TEMPLATE = """
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <title>هوش مصنوعی پیشرفته آرین</title>
     <style>
         :root {
@@ -379,9 +380,9 @@ HTML_TEMPLATE = """
             </div>
             <h2>ورود به هوش مصنوعی آرین</h2>
             <p style="color: var(--text-muted); margin-bottom: 18px; font-size: 13.5px;">نام و شماره تلفن خود را وارد کنید</p>
-            <input type="text" id="name-input" placeholder="نام و نام خانوادگی">
-            <input type="text" id="phone-input" placeholder="شماره تلفن (مثلا 09123456789)">
-            <button type="button" id="login-submit-btn">ورود به سامانه</button>
+            <input type="text" id="name-input" placeholder="نام و نام خانوادگی" onkeydown="if(event.key==='Enter'){arianDoLogin();}">
+            <input type="text" id="phone-input" placeholder="شماره تلفن (مثلا 09123456789)" onkeydown="if(event.key==='Enter'){arianDoLogin();}">
+            <button type="button" id="login-submit-btn" onclick="arianDoLogin()">ورود به سامانه</button>
         </div>
     </div>
 
@@ -510,536 +511,581 @@ HTML_TEMPLATE = """
     </main>
 
     <script>
-        (function () {
-            let currentUserPhone = "";
-            let currentUserName = "";
-            let currentSessionId = "default";
-            let selectedBase64Images = [];
-            let mediaStream = null;
-            let selectedImgStyle = "photorealistic, ultra detailed, 8k, cinematic lighting";
-            let selectedImgW = 1024;
-            let selectedImgH = 1024;
-            let recognition = null;
-            let isRecording = false;
-            let lastBotPlainText = "";
+        var currentUserPhone = "";
+        var currentUserName = "";
+        var currentSessionId = "default";
+        var selectedBase64Images = [];
+        var mediaStream = null;
+        var selectedImgStyle = "photorealistic, ultra detailed, 8k, cinematic lighting";
+        var selectedImgW = 1024;
+        var selectedImgH = 1024;
+        var recognition = null;
+        var isRecording = false;
+        var lastBotPlainText = "";
 
-            const el = (id) => document.getElementById(id);
+        function getEl(id) { return document.getElementById(id); }
 
-            function stripKeyFooter(txt) {
-                const s = String(txt || "");
-                const idx = s.indexOf("کلید ");
-                return (idx !== -1 ? s.slice(0, idx) : s).trim();
+        function stripKeyFooter(txt) {
+            var s = String(txt || "");
+            var idx = s.indexOf("کلید ");
+            if (idx !== -1) s = s.slice(0, idx);
+            return s.trim();
+        }
+
+        function setStatus(msg) {
+            var el = getEl("voice-status");
+            if (el) el.innerText = msg;
+        }
+
+        function autoResize(el) {
+            if (!el) return;
+            el.style.height = "auto";
+            el.style.height = Math.min(el.scrollHeight, 130) + "px";
+        }
+
+        function switchTab(tabName) {
+            var areas = document.querySelectorAll(".content-area");
+            for (var i = 0; i < areas.length; i++) areas[i].classList.remove("active");
+            getEl("nav-chat").classList.remove("active");
+            getEl("nav-image").classList.remove("active");
+            if (tabName === "chat") {
+                getEl("chat-tab").classList.add("active");
+                getEl("nav-chat").classList.add("active");
+                getEl("current-title").innerText = "چت هوشمند و تحلیل";
+            } else {
+                getEl("image-tab").classList.add("active");
+                getEl("nav-image").classList.add("active");
+                getEl("current-title").innerText = "استودیوی رندر تصویر";
             }
+        }
 
-            function setStatus(msg) {
-                if (el("voice-status")) el("voice-status").textContent = msg;
-            }
-
-            function autoResize(ta) {
-                if (!ta) return;
-                ta.style.height = "auto";
-                ta.style.height = Math.min(ta.scrollHeight, 130) + "px";
-            }
-
-            function switchTab(tabName) {
-                document.querySelectorAll(".content-area").forEach((node) => node.classList.remove("active"));
-                el("nav-chat").classList.remove("active");
-                el("nav-image").classList.remove("active");
-                if (tabName === "chat") {
-                    el("chat-tab").classList.add("active");
-                    el("nav-chat").classList.add("active");
-                    el("current-title").textContent = "چت هوشمند و تحلیل";
-                } else {
-                    el("image-tab").classList.add("active");
-                    el("nav-image").classList.add("active");
-                    el("current-title").textContent = "استودیوی رندر تصویر";
-                }
-            }
-
-            function renderSessions(sessions) {
-                const list = el("sessions-list");
-                if (!list) return;
-                list.innerHTML = "";
-                sessions.forEach((s) => {
-                    const item = document.createElement("div");
+        function renderSessions(sessions) {
+            var list = getEl("sessions-list");
+            if (!list) return;
+            list.innerHTML = "";
+            for (var i = 0; i < sessions.length; i++) {
+                (function(s) {
+                    var item = document.createElement("div");
                     item.className = "session-item" + (s.id === currentSessionId ? " active" : "");
 
-                    const titleSpan = document.createElement("span");
+                    var titleSpan = document.createElement("span");
                     titleSpan.className = "session-title";
-                    titleSpan.textContent = s.title;
-                    titleSpan.addEventListener("click", () => {
+                    titleSpan.innerText = s.title;
+                    titleSpan.onclick = function() {
                         currentSessionId = s.id;
                         switchTab("chat");
                         loadSessions();
-                    });
+                    };
 
-                    const delBtn = document.createElement("button");
+                    var delBtn = document.createElement("button");
                     delBtn.type = "button";
                     delBtn.className = "session-del";
-                    delBtn.textContent = "✕";
-                    delBtn.addEventListener("click", (ev) => {
+                    delBtn.innerText = "✕";
+                    delBtn.onclick = function(ev) {
                         ev.stopPropagation();
                         fetch("/api/sessions/delete", {
                             method: "POST",
                             headers: { "Content-Type": "application/json" },
                             body: JSON.stringify({ phone: currentUserPhone, session_id: s.id })
-                        })
-                            .then(() => {
-                                if (currentSessionId === s.id) currentSessionId = "default";
-                                loadSessions();
-                            })
-                            .catch(() => {});
-                    });
+                        }).then(function() {
+                            if (currentSessionId === s.id) currentSessionId = "default";
+                            loadSessions();
+                        }).catch(function() {});
+                    };
 
                     item.appendChild(titleSpan);
                     item.appendChild(delBtn);
                     list.appendChild(item);
-                });
+                })(sessions[i]);
             }
+        }
 
-            function appendBotMessage(chatBox, rawReply) {
-                const wrapper = document.createElement("div");
-                wrapper.className = "msg-wrapper bot";
+        function appendBotMessage(chatBox, rawReply) {
+            var wrapper = document.createElement("div");
+            wrapper.className = "msg-wrapper bot";
 
-                const msgDiv = document.createElement("div");
-                msgDiv.className = "msg bot-msg";
-                msgDiv.innerHTML = String(rawReply || "").split("\n").join("<br>");
-                lastBotPlainText = stripKeyFooter(msgDiv.innerText);
+            var msgDiv = document.createElement("div");
+            msgDiv.className = "msg bot-msg";
+            msgDiv.innerHTML = String(rawReply || "").split("\n").join("<br>");
+            lastBotPlainText = stripKeyFooter(msgDiv.innerText);
 
-                const actions = document.createElement("div");
-                actions.className = "msg-actions";
+            var actions = document.createElement("div");
+            actions.className = "msg-actions";
 
-                const copyBtn = document.createElement("button");
-                copyBtn.type = "button";
-                copyBtn.textContent = "📋 کپی";
-                copyBtn.addEventListener("click", () => {
-                    if (navigator.clipboard) navigator.clipboard.writeText(msgDiv.innerText);
-                    copyBtn.textContent = "✓ کپی شد";
-                });
+            var copyBtn = document.createElement("button");
+            copyBtn.type = "button";
+            copyBtn.innerText = "📋 کپی";
+            copyBtn.onclick = function() {
+                if (navigator.clipboard) navigator.clipboard.writeText(msgDiv.innerText);
+                copyBtn.innerText = "✓ کپی شد";
+            };
 
-                const speakBtn = document.createElement("button");
-                speakBtn.type = "button";
-                speakBtn.textContent = "🔊 خواندن";
-                speakBtn.addEventListener("click", () => {
-                    if ("speechSynthesis" in window) {
-                        window.speechSynthesis.cancel();
-                        const utter = new SpeechSynthesisUtterance(stripKeyFooter(msgDiv.innerText));
-                        utter.lang = "fa-IR";
-                        window.speechSynthesis.speak(utter);
-                    }
-                });
-
-                const pinBtn = document.createElement("button");
-                pinBtn.type = "button";
-                pinBtn.textContent = "📌 پین";
-                pinBtn.addEventListener("click", () => {
-                    el("pinned-text").textContent = "📌 پیام پین‌شده: " + msgDiv.innerText.trim();
-                    el("pinned-bar").classList.remove("hidden");
-                });
-
-                actions.appendChild(copyBtn);
-                actions.appendChild(speakBtn);
-                actions.appendChild(pinBtn);
-                wrapper.appendChild(msgDiv);
-                wrapper.appendChild(actions);
-                chatBox.appendChild(wrapper);
-            }
-
-            function loadChatHistory() {
-                fetch("/api/get_history", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ phone: currentUserPhone, session_id: currentSessionId })
-                })
-                    .then((r) => r.json())
-                    .then((data) => {
-                        const chatBox = el("chat-box");
-                        if (data && data.status === "success" && Array.isArray(data.history) && data.history.length > 0) {
-                            chatBox.innerHTML = "";
-                            data.history.forEach((item) => {
-                                if (item.role === "user") {
-                                    chatBox.innerHTML += `<div class="msg-wrapper user"><div class="msg user-msg">${item.content}</div></div>`;
-                                } else {
-                                    appendBotMessage(chatBox, item.content);
-                                }
-                            });
-                            chatBox.scrollTop = chatBox.scrollHeight;
-                        }
-                    })
-                    .catch(() => {});
-            }
-
-            function loadSessions() {
-                fetch("/api/sessions", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ phone: currentUserPhone })
-                })
-                    .then((r) => r.json())
-                    .then((data) => {
-                        if (data && Array.isArray(data.sessions) && data.sessions.length > 0) {
-                            const exists = data.sessions.some((s) => s.id === currentSessionId);
-                            if (!exists) currentSessionId = data.sessions[0].id;
-                            renderSessions(data.sessions);
-                        }
-                        loadChatHistory();
-                    })
-                    .catch(() => {});
-            }
-
-            function handleLogin() {
-                const name = (el("name-input").value || "").trim() || "کاربر";
-                const phone = (el("phone-input").value || "").trim() || "09000000000";
-
-                currentUserName = name;
-                currentUserPhone = phone;
-                el("display-name").textContent = name;
-
-                el("login-container").classList.add("hidden");
-                el("sidebar").classList.remove("hidden");
-                el("main-app").classList.remove("hidden");
-                renderSessions([{ id: "default", title: "گفتگوی اول" }]);
-
-                fetch("/api/login", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ name, phone })
-                })
-                    .then((r) => r.json())
-                    .then((d) => {
-                        if (d) {
-                            el("stat-texts").textContent = d.text_count || 0;
-                            el("stat-images").textContent = d.image_count || 0;
-                        }
-                        loadSessions();
-                    })
-                    .catch(() => {});
-            }
-
-            function renderPreviews() {
-                const previewBox = el("preview-box");
-                previewBox.innerHTML = "";
-                if (!selectedBase64Images.length) {
-                    previewBox.classList.add("hidden");
-                    return;
+            var speakBtn = document.createElement("button");
+            speakBtn.type = "button";
+            speakBtn.innerText = "🔊 خواندن";
+            speakBtn.onclick = function() {
+                if ("speechSynthesis" in window) {
+                    window.speechSynthesis.cancel();
+                    var utter = new SpeechSynthesisUtterance(stripKeyFooter(msgDiv.innerText));
+                    utter.lang = "fa-IR";
+                    window.speechSynthesis.speak(utter);
                 }
-                previewBox.classList.remove("hidden");
-                selectedBase64Images.forEach((imgData, idx) => {
-                    const thumb = document.createElement("div");
+            };
+
+            var pinBtn = document.createElement("button");
+            pinBtn.type = "button";
+            pinBtn.innerText = "📌 پین";
+            pinBtn.onclick = function() {
+                getEl("pinned-text").innerText = "📌 پیام پین‌شده: " + msgDiv.innerText.trim();
+                getEl("pinned-bar").classList.remove("hidden");
+            };
+
+            actions.appendChild(copyBtn);
+            actions.appendChild(speakBtn);
+            actions.appendChild(pinBtn);
+            wrapper.appendChild(msgDiv);
+            wrapper.appendChild(actions);
+            chatBox.appendChild(wrapper);
+        }
+
+        function loadChatHistory() {
+            fetch("/api/get_history", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ phone: currentUserPhone, session_id: currentSessionId })
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                var chatBox = getEl("chat-box");
+                if (data && data.status === "success" && data.history && data.history.length > 0) {
+                    chatBox.innerHTML = "";
+                    for (var i = 0; i < data.history.length; i++) {
+                        var item = data.history[i];
+                        if (item.role === "user") {
+                            chatBox.innerHTML += '<div class="msg-wrapper user"><div class="msg user-msg">' + item.content + '</div></div>';
+                        } else {
+                            appendBotMessage(chatBox, item.content);
+                        }
+                    }
+                    chatBox.scrollTop = chatBox.scrollHeight;
+                }
+            })
+            .catch(function() {});
+        }
+
+        function loadSessions() {
+            fetch("/api/sessions", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ phone: currentUserPhone })
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (data && data.sessions && data.sessions.length > 0) {
+                    var exists = false;
+                    for (var i = 0; i < data.sessions.length; i++) {
+                        if (data.sessions[i].id === currentSessionId) exists = true;
+                    }
+                    if (!exists) currentSessionId = data.sessions[0].id;
+                    renderSessions(data.sessions);
+                }
+                loadChatHistory();
+            })
+            .catch(function() {});
+        }
+
+        function arianDoLogin() {
+            var nEl = getEl("name-input");
+            var pEl = getEl("phone-input");
+            var name = (nEl && nEl.value ? nEl.value : "").replace(/^\s+|\s+$/g, "") || "کاربر";
+            var phone = (pEl && pEl.value ? pEl.value : "").replace(/^\s+|\s+$/g, "") || "09000000000";
+
+            currentUserName = name;
+            currentUserPhone = phone;
+            if (getEl("display-name")) getEl("display-name").innerText = name;
+
+            var loginCont = getEl("login-container");
+            if (loginCont) {
+                loginCont.classList.add("hidden");
+                loginCont.style.display = "none";
+            }
+            if (getEl("sidebar")) getEl("sidebar").classList.remove("hidden");
+            if (getEl("main-app")) getEl("main-app").classList.remove("hidden");
+
+            renderSessions([{ id: "default", title: "گفتگوی اول" }]);
+
+            fetch("/api/login", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name: name, phone: phone })
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(d) {
+                if (d) {
+                    if (getEl("stat-texts")) getEl("stat-texts").innerText = d.text_count || 0;
+                    if (getEl("stat-images")) getEl("stat-images").innerText = d.image_count || 0;
+                }
+                loadSessions();
+            })
+            .catch(function() {});
+        }
+
+        function renderPreviews() {
+            var previewBox = getEl("preview-box");
+            previewBox.innerHTML = "";
+            if (!selectedBase64Images.length) {
+                previewBox.classList.add("hidden");
+                return;
+            }
+            previewBox.classList.remove("hidden");
+            for (var i = 0; i < selectedBase64Images.length; i++) {
+                (function(imgData, idx) {
+                    var thumb = document.createElement("div");
                     thumb.className = "preview-thumb";
-                    const img = document.createElement("img");
+                    var img = document.createElement("img");
                     img.src = imgData;
-                    const rmBtn = document.createElement("button");
+                    var rmBtn = document.createElement("button");
                     rmBtn.type = "button";
                     rmBtn.className = "remove-btn";
-                    rmBtn.textContent = "✕";
-                    rmBtn.addEventListener("click", () => {
+                    rmBtn.innerText = "✕";
+                    rmBtn.onclick = function() {
                         selectedBase64Images.splice(idx, 1);
                         renderPreviews();
-                    });
+                    };
                     thumb.appendChild(img);
                     thumb.appendChild(rmBtn);
                     previewBox.appendChild(thumb);
-                });
+                })(selectedBase64Images[i], i);
             }
+        }
 
-            function compressImageDataUrl(dataUrl, cb) {
-                const img = new Image();
-                img.onload = () => {
-                    const maxSide = 1280;
-                    let w = img.width;
-                    let h = img.height;
-                    if (w > maxSide || h > maxSide) {
-                        if (w > h) {
-                            h = Math.round((h * maxSide) / w);
-                            w = maxSide;
-                        } else {
-                            w = Math.round((w * maxSide) / h);
-                            h = maxSide;
-                        }
+        function compressImageDataUrl(dataUrl, cb) {
+            var img = new Image();
+            img.onload = function() {
+                var maxSide = 1280;
+                var w = img.width;
+                var h = img.height;
+                if (w > maxSide || h > maxSide) {
+                    if (w > h) {
+                        h = Math.round((h * maxSide) / w);
+                        w = maxSide;
+                    } else {
+                        w = Math.round((w * maxSide) / h);
+                        h = maxSide;
                     }
-                    const canvas = document.createElement("canvas");
-                    canvas.width = w;
-                    canvas.height = h;
-                    canvas.getContext("2d").drawImage(img, 0, 0, w, h);
-                    cb(canvas.toDataURL("image/jpeg", 0.82));
-                };
-                img.src = dataUrl;
+                }
+                var canvas = document.createElement("canvas");
+                canvas.width = w;
+                canvas.height = h;
+                canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+                cb(canvas.toDataURL("image/jpeg", 0.82));
+            };
+            img.src = dataUrl;
+        }
+
+        function sendMessageNow() {
+            var input = getEl("user-msg");
+            var chatBox = getEl("chat-box");
+            var text = (input.value || "").replace(/^\s+|\s+$/g, "");
+            if (!text && !selectedBase64Images.length) return;
+
+            var wBox = getEl("welcome-box");
+            if (wBox) wBox.remove();
+
+            var currentImgs = selectedBase64Images.slice();
+            var imgsHtml = "";
+            if (currentImgs.length > 0) {
+                var imgTags = [];
+                for (var i = 0; i < currentImgs.length; i++) {
+                    imgTags.push('<img src="' + currentImgs[i] + '">');
+                }
+                imgsHtml = '<div class="msg-images">' + imgTags.join("") + '</div>';
             }
 
-            function handleSendMessage() {
-                const input = el("user-msg");
-                const chatBox = el("chat-box");
-                const text = (input.value || "").trim();
-                if (!text && !selectedBase64Images.length) return;
+            chatBox.innerHTML += '<div class="msg-wrapper user"><div class="msg user-msg">' + text.split("\n").join("<br>") + imgsHtml + '</div></div>';
+            input.value = "";
+            input.style.height = "43px";
+            selectedBase64Images = [];
+            renderPreviews();
 
-                if (el("welcome-box")) el("welcome-box").remove();
+            var typingId = "typing-" + Date.now();
+            chatBox.innerHTML += '<div id="' + typingId + '" class="msg-wrapper bot"><div class="msg bot-msg">در حال پردازش...</div></div>';
+            chatBox.scrollTop = chatBox.scrollHeight;
+            setStatus("در حال دریافت پاسخ...");
 
-                const currentImgs = selectedBase64Images.slice();
-                const imgsHtml = currentImgs.length
-                    ? `<div class="msg-images">${currentImgs.map((src) => `<img src="${src}">`).join("")}</div>`
-                    : "";
-
-                chatBox.innerHTML += `<div class="msg-wrapper user"><div class="msg user-msg">${text.split("\n").join("<br>")}${imgsHtml}</div></div>`;
-                input.value = "";
-                input.style.height = "43px";
-                selectedBase64Images = [];
-                renderPreviews();
-
-                const typingId = "typing-" + Date.now();
-                chatBox.innerHTML += `<div id="${typingId}" class="msg-wrapper bot"><div class="msg bot-msg">در حال پردازش...</div></div>`;
-                chatBox.scrollTop = chatBox.scrollHeight;
-                setStatus("در حال دریافت پاسخ...");
-
-                fetch("/api/chat", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        phone: currentUserPhone || "09000000000",
-                        session_id: currentSessionId,
-                        message: text,
-                        images: currentImgs,
-                        mode: el("ai-mode").value,
-                        temperature: parseFloat(el("temp-range").value || "0.7")
-                    })
+            fetch("/api/chat", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    phone: currentUserPhone || "09000000000",
+                    session_id: currentSessionId,
+                    message: text,
+                    images: currentImgs,
+                    mode: getEl("ai-mode").value,
+                    temperature: parseFloat(getEl("temp-range").value || "0.7")
                 })
-                    .then((r) => r.json())
-                    .then((data) => {
-                        setStatus("آماده دریافت پیام یا صدا");
-                        if (el(typingId)) el(typingId).remove();
-                        if (data && data.status === "success") {
-                            appendBotMessage(chatBox, data.reply);
-                            el("stat-texts").textContent = parseInt(el("stat-texts").textContent || "0", 10) + 1;
-                            chatBox.scrollTop = chatBox.scrollHeight;
-                            loadSessions();
-                        } else {
-                            chatBox.innerHTML += `<div class="msg-wrapper bot"><div class="msg bot-msg" style="color:#f87171;">خطا: ${(data && data.message) || "نامشخص"}</div></div>`;
-                        }
-                    })
-                    .catch(() => {
-                        setStatus("آماده دریافت پیام یا صدا");
-                        if (el(typingId)) el(typingId).remove();
-                        chatBox.innerHTML += `<div class="msg-wrapper bot"><div class="msg bot-msg" style="color:#f87171;">خطا در ارتباط با سرور.</div></div>`;
-                    });
-            }
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                setStatus("آماده دریافت پیام یا صدا");
+                var tEl = getEl(typingId);
+                if (tEl) tEl.remove();
+                if (data && data.status === "success") {
+                    appendBotMessage(chatBox, data.reply);
+                    getEl("stat-texts").innerText = parseInt(getEl("stat-texts").innerText || "0", 10) + 1;
+                    chatBox.scrollTop = chatBox.scrollHeight;
+                    loadSessions();
+                } else {
+                    chatBox.innerHTML += '<div class="msg-wrapper bot"><div class="msg bot-msg" style="color:#f87171;">خطا: ' + ((data && data.message) || "نامشخص") + '</div></div>';
+                }
+            })
+            .catch(function() {
+                setStatus("آماده دریافت پیام یا صدا");
+                var tEl = getEl(typingId);
+                if (tEl) tEl.remove();
+                chatBox.innerHTML += '<div class="msg-wrapper bot"><div class="msg bot-msg" style="color:#f87171;">خطا در ارتباط با سرور.</div></div>';
+            });
+        }
 
-            function handleGenerateImage() {
-                const prompt = (el("img-prompt").value || "").trim();
-                const resultDiv = el("image-result");
-                if (!prompt) return;
-                resultDiv.innerHTML = "<p style='color: var(--text-muted); margin-top: 15px;'>در حال رندر تصویر...</p>";
+        function generateImageNow() {
+            var prompt = (getEl("img-prompt").value || "").replace(/^\s+|\s+$/g, "");
+            var resultDiv = getEl("image-result");
+            if (!prompt) return;
+            resultDiv.innerHTML = "<p style='color: var(--text-muted); margin-top: 15px;'>در حال رندر تصویر...</p>";
 
-                fetch("/api/image", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        prompt,
-                        style: selectedImgStyle,
-                        width: selectedImgW,
-                        height: selectedImgH,
-                        phone: currentUserPhone
-                    })
+            fetch("/api/image", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    prompt: prompt,
+                    style: selectedImgStyle,
+                    width: selectedImgW,
+                    height: selectedImgH,
+                    phone: currentUserPhone
                 })
-                    .then((r) => r.json())
-                    .then((data) => {
-                        if (data && data.status === "success") {
-                            resultDiv.innerHTML = `<img src="${data.image_url}" alt="Rendered Image" /><br><a href="${data.image_url}" target="_blank" download="arian-ai-image.png" class="download-img-btn">دانلود تصویر</a>`;
-                            const thumb = document.createElement("img");
-                            thumb.src = data.image_url;
-                            thumb.addEventListener("click", () => {
-                                resultDiv.innerHTML = `<img src="${data.image_url}" alt="Rendered Image" /><br><a href="${data.image_url}" target="_blank" download="arian-ai-image.png" class="download-img-btn">دانلود تصویر</a>`;
-                            });
-                            el("image-gallery").prepend(thumb);
-                            el("stat-images").textContent = parseInt(el("stat-images").textContent || "0", 10) + 1;
-                        } else {
-                            resultDiv.innerHTML = "<p style='color:#f87171;'>خطا در تولید تصویر.</p>";
-                        }
-                    })
-                    .catch(() => {
-                        resultDiv.innerHTML = "<p style='color:#f87171;'>خطا در ارتباط با سرور.</p>";
-                    });
-            }
-
-            window.addEventListener("DOMContentLoaded", () => {
-                el("login-submit-btn").addEventListener("click", handleLogin);
-                el("name-input").addEventListener("keydown", (e) => { if (e.key === "Enter") handleLogin(); });
-                el("phone-input").addEventListener("keydown", (e) => { if (e.key === "Enter") handleLogin(); });
-
-                el("new-chat-btn").addEventListener("click", () => {
-                    const newId = "chat-" + Date.now();
-                    currentSessionId = newId;
-                    switchTab("chat");
-                    fetch("/api/sessions/create", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ phone: currentUserPhone, session_id: newId, title: "گفتگوی جدید" })
-                    }).then(loadSessions).catch(() => {});
-                });
-
-                el("nav-chat").addEventListener("click", () => switchTab("chat"));
-                el("nav-image").addEventListener("click", () => switchTab("image"));
-
-                el("export-txt-btn").addEventListener("click", () => {
-                    const lines = [];
-                    document.querySelectorAll("#chat-box .msg-wrapper").forEach((w) => {
-                        const who = w.classList.contains("user") ? "کاربر" : "آرین چت";
-                        const m = w.querySelector(".msg");
-                        if (m) lines.push(`${who}: ${m.innerText.trim()}`);
-                    });
-                    if (!lines.length) return;
-                    const blob = new Blob([lines.join("\n\n")], { type: "text/plain;charset=utf-8" });
-                    const a = document.createElement("a");
-                    a.href = URL.createObjectURL(blob);
-                    a.download = "arian-chat.txt";
-                    a.click();
-                });
-
-                el("clear-history-btn").addEventListener("click", () => {
-                    fetch("/api/clear_history", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ phone: currentUserPhone, session_id: currentSessionId })
-                    }).then(() => {
-                        el("chat-box").innerHTML = '<div class="msg-wrapper bot"><div class="msg bot-msg">تاریخچه این گفتگو پاک شد.</div></div>';
-                    }).catch(() => {});
-                });
-
-                el("logout-btn").addEventListener("click", () => location.reload());
-                el("temp-range").addEventListener("input", () => { el("temp-val").textContent = el("temp-range").value; });
-
-                el("chat-search").addEventListener("input", () => {
-                    const q = (el("chat-search").value || "").trim().toLowerCase();
-                    document.querySelectorAll("#chat-box .msg-wrapper").forEach((w) => {
-                        w.classList.toggle("hidden", !!q && (w.innerText || "").toLowerCase().indexOf(q) === -1);
-                    });
-                });
-
-                el("share-btn").addEventListener("click", () => {
-                    if (navigator.clipboard) navigator.clipboard.writeText(lastBotPlainText || window.location.href);
-                    alert("کپی شد.");
-                });
-
-                el("theme-btn").addEventListener("click", () => {
-                    document.body.classList.toggle("light-theme");
-                    el("theme-icon").textContent = document.body.classList.contains("light-theme") ? "🌙" : "☀️";
-                });
-
-                el("clear-pin-btn").addEventListener("click", () => el("pinned-bar").classList.add("hidden"));
-
-                el("stop-speak-btn").addEventListener("click", () => {
-                    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-                    setStatus("خواندن صوتی متوقف شد");
-                });
-
-                el("clear-draft-btn").addEventListener("click", () => {
-                    el("user-msg").value = "";
-                    autoResize(el("user-msg"));
-                });
-
-                el("attach-btn").addEventListener("click", () => el("file-input").click());
-                el("file-input").addEventListener("change", (event) => {
-                    Array.from(event.target.files || []).forEach((file) => {
-                        if (!file.type || !file.type.startsWith("image/")) return;
-                        const reader = new FileReader();
-                        reader.onload = (e) => compressImageDataUrl(e.target.result, (c) => {
-                            selectedBase64Images.push(c);
-                            renderPreviews();
-                        });
-                        reader.readAsDataURL(file);
-                    });
-                    event.target.value = "";
-                });
-
-                el("camera-btn").addEventListener("click", () => {
-                    el("camera-modal").style.display = "flex";
-                    navigator.mediaDevices.getUserMedia({ video: true, audio: false })
-                        .then((stream) => { mediaStream = stream; el("camera-stream").srcObject = stream; })
-                        .catch(() => { el("camera-modal").style.display = "none"; });
-                });
-
-                el("cam-close-btn").addEventListener("click", () => {
-                    if (mediaStream) mediaStream.getTracks().forEach((t) => t.stop());
-                    el("camera-modal").style.display = "none";
-                });
-
-                el("cam-capture-btn").addEventListener("click", () => {
-                    const v = el("camera-stream");
-                    const c = document.createElement("canvas");
-                    c.width = v.videoWidth;
-                    c.height = v.videoHeight;
-                    c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
-                    compressImageDataUrl(c.toDataURL("image/jpeg", 0.85), (comp) => {
-                        selectedBase64Images.push(comp);
-                        renderPreviews();
-                    });
-                    if (mediaStream) mediaStream.getTracks().forEach((t) => t.stop());
-                    el("camera-modal").style.display = "none";
-                });
-
-                el("mic-btn").addEventListener("click", () => {
-                    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-                    if (!SR) return;
-                    if (isRecording && recognition) {
-                        try { recognition.stop(); } catch (_) {}
-                        isRecording = false;
-                        el("mic-btn").classList.remove("recording");
-                        return;
-                    }
-                    recognition = new SR();
-                    recognition.lang = "fa-IR";
-                    recognition.interimResults = true;
-                    const base = el("user-msg").value;
-                    recognition.onstart = () => { isRecording = true; el("mic-btn").classList.add("recording"); setStatus("در حال گوش دادن..."); };
-                    recognition.onresult = (ev) => {
-                        let finalT = "", interimT = "";
-                        for (let i = ev.resultIndex; i < ev.results.length; i++) {
-                            const t = ev.results[i][0].transcript;
-                            if (ev.results[i].isFinal) finalT += t + " ";
-                            else interimT += t;
-                        }
-                        el("user-msg").value = ((base ? base + " " : "") + finalT + interimT).trim();
-                        autoResize(el("user-msg"));
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (data && data.status === "success") {
+                    resultDiv.innerHTML = '<img src="' + data.image_url + '" alt="Rendered Image" /><br><a href="' + data.image_url + '" target="_blank" download="arian-ai-image.png" class="download-img-btn">دانلود تصویر</a>';
+                    var thumb = document.createElement("img");
+                    thumb.src = data.image_url;
+                    thumb.onclick = function() {
+                        resultDiv.innerHTML = '<img src="' + data.image_url + '" alt="Rendered Image" /><br><a href="' + data.image_url + '" target="_blank" download="arian-ai-image.png" class="download-img-btn">دانلود تصویر</a>';
                     };
-                    recognition.onend = () => { isRecording = false; el("mic-btn").classList.remove("recording"); setStatus("آماده دریافت پیام یا صدا"); };
-                    recognition.start();
-                });
+                    getEl("image-gallery").prepend(thumb);
+                    getEl("stat-images").innerText = parseInt(getEl("stat-images").innerText || "0", 10) + 1;
+                } else {
+                    resultDiv.innerHTML = "<p style='color:#f87171;'>خطا در تولید تصویر.</p>";
+                }
+            })
+            .catch(function() {
+                resultDiv.innerHTML = "<p style='color:#f87171;'>خطا در ارتباط با سرور.</p>";
+            });
+        }
 
-                el("user-msg").addEventListener("input", () => autoResize(el("user-msg")));
-                el("user-msg").addEventListener("keydown", (e) => {
+        function wireAllControls() {
+            if (getEl("login-submit-btn")) getEl("login-submit-btn").onclick = arianDoLogin;
+
+            if (getEl("new-chat-btn")) getEl("new-chat-btn").onclick = function() {
+                var newId = "chat-" + Date.now();
+                currentSessionId = newId;
+                switchTab("chat");
+                fetch("/api/sessions/create", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ phone: currentUserPhone, session_id: newId, title: "گفتگوی جدید" })
+                }).then(loadSessions).catch(function() {});
+            };
+
+            if (getEl("nav-chat")) getEl("nav-chat").onclick = function() { switchTab("chat"); };
+            if (getEl("nav-image")) getEl("nav-image").onclick = function() { switchTab("image"); };
+
+            if (getEl("export-txt-btn")) getEl("export-txt-btn").onclick = function() {
+                var lines = [];
+                var wrappers = document.querySelectorAll("#chat-box .msg-wrapper");
+                for (var i = 0; i < wrappers.length; i++) {
+                    var w = wrappers[i];
+                    var who = w.classList.contains("user") ? "کاربر" : "آرین چت";
+                    var m = w.querySelector(".msg");
+                    if (m) lines.push(who + ": " + m.innerText.trim());
+                }
+                if (!lines.length) return;
+                var blob = new Blob([lines.join("\n\n")], { type: "text/plain;charset=utf-8" });
+                var a = document.createElement("a");
+                a.href = URL.createObjectURL(blob);
+                a.download = "arian-chat.txt";
+                a.click();
+            };
+
+            if (getEl("clear-history-btn")) getEl("clear-history-btn").onclick = function() {
+                fetch("/api/clear_history", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ phone: currentUserPhone, session_id: currentSessionId })
+                }).then(function() {
+                    getEl("chat-box").innerHTML = '<div class="msg-wrapper bot"><div class="msg bot-msg">تاریخچه این گفتگو پاک شد.</div></div>';
+                }).catch(function() {});
+            };
+
+            if (getEl("logout-btn")) getEl("logout-btn").onclick = function() { location.reload(); };
+            if (getEl("temp-range")) getEl("temp-range").oninput = function() { getEl("temp-val").innerText = this.value; };
+
+            if (getEl("chat-search")) getEl("chat-search").oninput = function() {
+                var q = (this.value || "").toLowerCase();
+                var wrappers = document.querySelectorAll("#chat-box .msg-wrapper");
+                for (var i = 0; i < wrappers.length; i++) {
+                    var w = wrappers[i];
+                    var match = !q || (w.innerText || "").toLowerCase().indexOf(q) !== -1;
+                    w.classList.toggle("hidden", !match);
+                }
+            };
+
+            if (getEl("share-btn")) getEl("share-btn").onclick = function() {
+                if (navigator.clipboard) navigator.clipboard.writeText(lastBotPlainText || window.location.href);
+                alert("کپی شد.");
+            };
+
+            if (getEl("theme-btn")) getEl("theme-btn").onclick = function() {
+                document.body.classList.toggle("light-theme");
+                getEl("theme-icon").innerText = document.body.classList.contains("light-theme") ? "🌙" : "☀️";
+            };
+
+            if (getEl("clear-pin-btn")) getEl("clear-pin-btn").onclick = function() { getEl("pinned-bar").classList.add("hidden"); };
+
+            if (getEl("stop-speak-btn")) getEl("stop-speak-btn").onclick = function() {
+                if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+                setStatus("خواندن صوتی متوقف شد");
+            };
+
+            if (getEl("clear-draft-btn")) getEl("clear-draft-btn").onclick = function() {
+                getEl("user-msg").value = "";
+                autoResize(getEl("user-msg"));
+            };
+
+            if (getEl("attach-btn")) getEl("attach-btn").onclick = function() { getEl("file-input").click(); };
+            if (getEl("file-input")) getEl("file-input").onchange = function(event) {
+                var files = event.target.files || [];
+                for (var i = 0; i < files.length; i++) {
+                    (function(file) {
+                        if (!file.type || file.type.indexOf("image/") !== 0) return;
+                        var reader = new FileReader();
+                        reader.onload = function(e) {
+                            compressImageDataUrl(e.target.result, function(c) {
+                                selectedBase64Images.push(c);
+                                renderPreviews();
+                            });
+                        };
+                        reader.readAsDataURL(file);
+                    })(files[i]);
+                }
+                event.target.value = "";
+            };
+
+            if (getEl("camera-btn")) getEl("camera-btn").onclick = function() {
+                getEl("camera-modal").style.display = "flex";
+                navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+                    .then(function(stream) { mediaStream = stream; getEl("camera-stream").srcObject = stream; })
+                    .catch(function() { getEl("camera-modal").style.display = "none"; });
+            };
+
+            if (getEl("cam-close-btn")) getEl("cam-close-btn").onclick = function() {
+                if (mediaStream) {
+                    var tracks = mediaStream.getTracks();
+                    for (var i = 0; i < tracks.length; i++) tracks[i].stop();
+                }
+                getEl("camera-modal").style.display = "none";
+            };
+
+            if (getEl("cam-capture-btn")) getEl("cam-capture-btn").onclick = function() {
+                var v = getEl("camera-stream");
+                var c = document.createElement("canvas");
+                c.width = v.videoWidth;
+                c.height = v.videoHeight;
+                c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+                compressImageDataUrl(c.toDataURL("image/jpeg", 0.85), function(comp) {
+                    selectedBase64Images.push(comp);
+                    renderPreviews();
+                });
+                if (mediaStream) {
+                    var tracks = mediaStream.getTracks();
+                    for (var i = 0; i < tracks.length; i++) tracks[i].stop();
+                }
+                getEl("camera-modal").style.display = "none";
+            };
+
+            if (getEl("mic-btn")) getEl("mic-btn").onclick = function() {
+                var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+                if (!SR) return;
+                if (isRecording && recognition) {
+                    try { recognition.stop(); } catch (e) {}
+                    isRecording = false;
+                    getEl("mic-btn").classList.remove("recording");
+                    return;
+                }
+                recognition = new SR();
+                recognition.lang = "fa-IR";
+                recognition.interimResults = true;
+                var base = getEl("user-msg").value;
+                recognition.onstart = function() { isRecording = true; getEl("mic-btn").classList.add("recording"); setStatus("در حال گوش دادن..."); };
+                recognition.onresult = function(ev) {
+                    var finalT = "", interimT = "";
+                    for (var i = ev.resultIndex; i < ev.results.length; i++) {
+                        var t = ev.results[i][0].transcript;
+                        if (ev.results[i].isFinal) finalT += t + " ";
+                        else interimT += t;
+                    }
+                    getEl("user-msg").value = ((base ? base + " " : "") + finalT + interimT).replace(/^\s+|\s+$/g, "");
+                    autoResize(getEl("user-msg"));
+                };
+                recognition.onend = function() { isRecording = false; getEl("mic-btn").classList.remove("recording"); setStatus("آماده دریافت پیام یا صدا"); };
+                recognition.start();
+            };
+
+            if (getEl("user-msg")) {
+                getEl("user-msg").oninput = function() { autoResize(this); };
+                getEl("user-msg").onkeydown = function(e) {
                     if (e.key === "Enter" && !e.shiftKey) {
                         e.preventDefault();
-                        handleSendMessage();
+                        sendMessageNow();
                     }
-                });
-                el("send-btn").addEventListener("click", handleSendMessage);
-                el("gen-img-btn").addEventListener("click", handleGenerateImage);
+                };
+            }
 
-                document.querySelectorAll(".prompt-chip").forEach((chip) => {
-                    chip.addEventListener("click", () => {
-                        el("user-msg").value = chip.getAttribute("data-prompt") || "";
-                        autoResize(el("user-msg"));
-                        el("user-msg").focus();
-                    });
-                });
+            if (getEl("send-btn")) getEl("send-btn").onclick = sendMessageNow;
+            if (getEl("gen-img-btn")) getEl("gen-img-btn").onclick = generateImageNow;
 
-                document.querySelectorAll("#style-pills .style-pill").forEach((p) => {
-                    p.addEventListener("click", () => {
-                        document.querySelectorAll("#style-pills .style-pill").forEach((x) => x.classList.remove("active"));
-                        p.classList.add("active");
-                        selectedImgStyle = p.getAttribute("data-style");
-                    });
-                });
+            var chips = document.querySelectorAll(".prompt-chip");
+            for (var cIdx = 0; cIdx < chips.length; cIdx++) {
+                chips[cIdx].onclick = function() {
+                    getEl("user-msg").value = this.getAttribute("data-prompt") || "";
+                    autoResize(getEl("user-msg"));
+                    getEl("user-msg").focus();
+                };
+            }
 
-                document.querySelectorAll("#ratio-pills .style-pill").forEach((p) => {
-                    p.addEventListener("click", () => {
-                        document.querySelectorAll("#ratio-pills .style-pill").forEach((x) => x.classList.remove("active"));
-                        p.classList.add("active");
-                        selectedImgW = parseInt(p.getAttribute("data-w"), 10) || 1024;
-                        selectedImgH = parseInt(p.getAttribute("data-h"), 10) || 1024;
-                    });
-                });
-            });
-        })();
+            var stylePills = document.querySelectorAll("#style-pills .style-pill");
+            for (var sIdx = 0; sIdx < stylePills.length; sIdx++) {
+                stylePills[sIdx].onclick = function() {
+                    for (var k = 0; k < stylePills.length; k++) stylePills[k].classList.remove("active");
+                    this.classList.add("active");
+                    selectedImgStyle = this.getAttribute("data-style");
+                };
+            }
+
+            var ratioPills = document.querySelectorAll("#ratio-pills .style-pill");
+            for (var rIdx = 0; rIdx < ratioPills.length; rIdx++) {
+                ratioPills[rIdx].onclick = function() {
+                    for (var m = 0; m < ratioPills.length; m++) ratioPills[m].classList.remove("active");
+                    this.classList.add("active");
+                    selectedImgW = parseInt(this.getAttribute("data-w"), 10) || 1024;
+                    selectedImgH = parseInt(this.getAttribute("data-h"), 10) || 1024;
+                };
+            }
+        }
+
+        wireAllControls();
+        window.onload = wireAllControls;
     </script>
 </body>
 </html>
