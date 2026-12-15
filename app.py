@@ -173,14 +173,14 @@ HTML_TEMPLATE = """
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: Tahoma, 'Segoe UI', sans-serif; }
         body { background-color: var(--bg-color); color: var(--text-main); height: 100vh; display: flex; overflow: hidden; }
 
-        #login-container {
+        #login-overlay {
             position: fixed; inset: 0;
-            background: radial-gradient(circle at top, rgba(99, 102, 241, 0.18), rgba(9, 13, 22, 0.98));
-            display: flex; justify-content: center; align-items: center; z-index: 1000; padding: 16px;
+            background: radial-gradient(circle at top, rgba(99, 102, 241, 0.22), rgba(9, 13, 22, 0.99));
+            display: flex; justify-content: center; align-items: center; z-index: 9999; padding: 16px;
         }
         .login-card {
             background: var(--card-bg); padding: 34px 28px; border-radius: 20px; width: 100%; max-width: 410px;
-            box-shadow: 0 20px 45px rgba(0,0,0,0.55); border: 1px solid var(--border-color); text-align: center;
+            box-shadow: 0 20px 45px rgba(0,0,0,0.6); border: 1px solid var(--border-color); text-align: center;
         }
         .login-card h2 { margin-bottom: 10px; color: var(--text-main); font-size: 21px; }
         .login-card input {
@@ -373,16 +373,16 @@ HTML_TEMPLATE = """
 </head>
 <body>
 
-    <div id="login-container">
+    <div id="login-overlay">
         <div class="login-card">
             <div style="display: flex; justify-content: center; margin-bottom: 14px;">
                 <div class="ai-quantum-logo" style="width: 64px; height: 64px;"></div>
             </div>
             <h2>ورود به هوش مصنوعی آرین</h2>
             <p style="color: var(--text-muted); margin-bottom: 18px; font-size: 13.5px;">نام و شماره تلفن خود را وارد کنید</p>
-            <input type="text" id="name-input" placeholder="نام و نام خانوادگی" onkeydown="if(event.key==='Enter'){arianDoLogin();}">
-            <input type="text" id="phone-input" placeholder="شماره تلفن (مثلا 09123456789)" onkeydown="if(event.key==='Enter'){arianDoLogin();}">
-            <button type="button" id="login-submit-btn" onclick="arianDoLogin()">ورود به سامانه</button>
+            <input type="text" id="name-input" placeholder="نام و نام خانوادگی" onkeydown="if(event.key==='Enter'){arianOpenApp();}">
+            <input type="text" id="phone-input" placeholder="شماره تلفن (مثلا 09123456789)" onkeydown="if(event.key==='Enter'){arianOpenApp();}">
+            <button type="button" id="login-submit-btn" onclick="arianOpenApp()">ورود به سامانه</button>
         </div>
     </div>
 
@@ -394,7 +394,7 @@ HTML_TEMPLATE = """
         </div>
     </div>
 
-    <aside id="sidebar" class="hidden">
+    <aside id="sidebar">
         <div class="brand">
             <div class="ai-quantum-logo"></div>
             <span>هوش مصنوعی آرین</span>
@@ -422,7 +422,7 @@ HTML_TEMPLATE = """
         <div class="menu-item" id="logout-btn"><span>🚪 خروج از حساب</span></div>
     </aside>
 
-    <main id="main-app" class="hidden">
+    <main id="main-app">
         <header>
             <h3 id="current-title" style="font-size: 15px;">چت هوشمند و تحلیل</h3>
             <div class="header-controls">
@@ -511,8 +511,8 @@ HTML_TEMPLATE = """
     </main>
 
     <script>
-        var currentUserPhone = "";
-        var currentUserName = "";
+        var currentUserPhone = "09000000000";
+        var currentUserName = "کاربر";
         var currentSessionId = "default";
         var selectedBase64Images = [];
         var mediaStream = null;
@@ -546,16 +546,16 @@ HTML_TEMPLATE = """
         function switchTab(tabName) {
             var areas = document.querySelectorAll(".content-area");
             for (var i = 0; i < areas.length; i++) areas[i].classList.remove("active");
-            getEl("nav-chat").classList.remove("active");
-            getEl("nav-image").classList.remove("active");
+            if (getEl("nav-chat")) getEl("nav-chat").classList.remove("active");
+            if (getEl("nav-image")) getEl("nav-image").classList.remove("active");
             if (tabName === "chat") {
-                getEl("chat-tab").classList.add("active");
-                getEl("nav-chat").classList.add("active");
-                getEl("current-title").innerText = "چت هوشمند و تحلیل";
+                if (getEl("chat-tab")) getEl("chat-tab").classList.add("active");
+                if (getEl("nav-chat")) getEl("nav-chat").classList.add("active");
+                if (getEl("current-title")) getEl("current-title").innerText = "چت هوشمند و تحلیل";
             } else {
-                getEl("image-tab").classList.add("active");
-                getEl("nav-image").classList.add("active");
-                getEl("current-title").innerText = "استودیوی رندر تصویر";
+                if (getEl("image-tab")) getEl("image-tab").classList.add("active");
+                if (getEl("nav-image")) getEl("nav-image").classList.add("active");
+                if (getEl("current-title")) getEl("current-title").innerText = "استودیوی رندر تصویر";
             }
         }
 
@@ -694,30 +694,29 @@ HTML_TEMPLATE = """
             .catch(function() {});
         }
 
-        function arianDoLogin() {
+        function arianOpenApp() {
             var nEl = getEl("name-input");
             var pEl = getEl("phone-input");
-            var name = (nEl && nEl.value ? nEl.value : "").replace(/^\s+|\s+$/g, "") || "کاربر";
-            var phone = (pEl && pEl.value ? pEl.value : "").replace(/^\s+|\s+$/g, "") || "09000000000";
+            var rawName = nEl && nEl.value ? nEl.value : "";
+            var rawPhone = pEl && pEl.value ? pEl.value : "";
 
-            currentUserName = name;
-            currentUserPhone = phone;
-            if (getEl("display-name")) getEl("display-name").innerText = name;
+            currentUserName = rawName.trim() || "کاربر";
+            currentUserPhone = rawPhone.trim() || "09000000000";
 
-            var loginCont = getEl("login-container");
-            if (loginCont) {
-                loginCont.classList.add("hidden");
-                loginCont.style.display = "none";
+            if (getEl("display-name")) getEl("display-name").innerText = currentUserName;
+
+            var overlay = getEl("login-overlay");
+            if (overlay) {
+                overlay.style.display = "none";
+                overlay.classList.add("hidden");
             }
-            if (getEl("sidebar")) getEl("sidebar").classList.remove("hidden");
-            if (getEl("main-app")) getEl("main-app").classList.remove("hidden");
 
             renderSessions([{ id: "default", title: "گفتگوی اول" }]);
 
             fetch("/api/login", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ name: name, phone: phone })
+                body: JSON.stringify({ name: currentUserName, phone: currentUserPhone })
             })
             .then(function(r) { return r.json(); })
             .then(function(d) {
@@ -786,7 +785,7 @@ HTML_TEMPLATE = """
         function sendMessageNow() {
             var input = getEl("user-msg");
             var chatBox = getEl("chat-box");
-            var text = (input.value || "").replace(/^\s+|\s+$/g, "");
+            var text = (input.value || "").trim();
             if (!text && !selectedBase64Images.length) return;
 
             var wBox = getEl("welcome-box");
@@ -817,7 +816,7 @@ HTML_TEMPLATE = """
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    phone: currentUserPhone || "09000000000",
+                    phone: currentUserPhone,
                     session_id: currentSessionId,
                     message: text,
                     images: currentImgs,
@@ -848,7 +847,7 @@ HTML_TEMPLATE = """
         }
 
         function generateImageNow() {
-            var prompt = (getEl("img-prompt").value || "").replace(/^\s+|\s+$/g, "");
+            var prompt = (getEl("img-prompt").value || "").trim();
             var resultDiv = getEl("image-result");
             if (!prompt) return;
             resultDiv.innerHTML = "<p style='color: var(--text-muted); margin-top: 15px;'>در حال رندر تصویر...</p>";
@@ -885,7 +884,7 @@ HTML_TEMPLATE = """
         }
 
         function wireAllControls() {
-            if (getEl("login-submit-btn")) getEl("login-submit-btn").onclick = arianDoLogin;
+            if (getEl("login-submit-btn")) getEl("login-submit-btn").onclick = arianOpenApp;
 
             if (getEl("new-chat-btn")) getEl("new-chat-btn").onclick = function() {
                 var newId = "chat-" + Date.now();
@@ -1035,7 +1034,7 @@ HTML_TEMPLATE = """
                         if (ev.results[i].isFinal) finalT += t + " ";
                         else interimT += t;
                     }
-                    getEl("user-msg").value = ((base ? base + " " : "") + finalT + interimT).replace(/^\s+|\s+$/g, "");
+                    getEl("user-msg").value = ((base ? base + " " : "") + finalT + interimT).trim();
                     autoResize(getEl("user-msg"));
                 };
                 recognition.onend = function() { isRecording = false; getEl("mic-btn").classList.remove("recording"); setStatus("آماده دریافت پیام یا صدا"); };
@@ -1084,8 +1083,11 @@ HTML_TEMPLATE = """
             }
         }
 
-        wireAllControls();
-        window.onload = wireAllControls;
+        if (document.readyState === "loading") {
+            document.addEventListener("DOMContentLoaded", wireAllControls);
+        } else {
+            wireAllControls();
+        }
     </script>
 </body>
 </html>
@@ -1100,10 +1102,8 @@ def index():
 @app.route("/api/login", methods=["POST"])
 def login():
     data = request.json or {}
-    name = (data.get("name") or "").strip()
-    phone = (data.get("phone") or "").strip()
-    if not name or not phone:
-        return jsonify({"status": "error", "message": "اطلاعات ناقص است."})
+    name = (data.get("name") or "").strip() or "کاربر"
+    phone = (data.get("phone") or "").strip() or "09000000000"
 
     try:
         conn = get_db()
