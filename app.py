@@ -11,6 +11,12 @@ import base64
 
 app = Flask(__name__)
 
+FREE_DAILY_LIMIT = 5
+VIP_DAILY_LIMIT = 10
+SUBSCRIPTION_PRICE = "400,000 تومان"
+CARD_NUMBER = "6037991241576150"
+RUBIKA_ID = "@Aryanyasin13911394"
+
 
 def get_api_keys():
     env_keys = os.environ.get("GEMINI_API_KEY", "")
@@ -88,6 +94,10 @@ def get_gemini_model_and_chat(
     return None
 
 
+def today_str():
+    return datetime.date.today().isoformat()
+
+
 def get_db():
     conn = sqlite3.connect("database.db", timeout=10, check_same_thread=False)
     cursor = conn.cursor()
@@ -97,7 +107,11 @@ def get_db():
             name TEXT,
             text_count INT,
             image_count INT,
-            last_login TEXT
+            last_login TEXT,
+            is_vip INT DEFAULT 0,
+            vip_expires TEXT DEFAULT '',
+            daily_date TEXT DEFAULT '',
+            daily_used INT DEFAULT 0
         )
     """)
     cursor.execute("""
@@ -118,8 +132,90 @@ def get_db():
             timestamp TEXT
         )
     """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS subscription_requests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            phone TEXT,
+            name TEXT,
+            tracking_note TEXT,
+            created_at TEXT,
+            status TEXT
+        )
+    """)
+
+    # مهاجرت ایمن ستون‌های جدید اگر دیتابیس از قبل وجود داشت
+    cursor.execute("PRAGMA table_info(users)")
+    existing_cols = {row[1] for row in cursor.fetchall()}
+    migrations = [
+        ("is_vip", "INT DEFAULT 0"),
+        ("vip_expires", "TEXT DEFAULT ''"),
+        ("daily_date", "TEXT DEFAULT ''"),
+        ("daily_used", "INT DEFAULT 0"),
+    ]
+    for col_name, col_def in migrations:
+        if col_name not in existing_cols:
+            cursor.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}")
+
     conn.commit()
     return conn
+
+
+def get_user_quota_info(cursor, phone, name="کاربر"):
+    now_date = today_str()
+    cursor.execute(
+        "SELECT name, text_count, image_count, is_vip, vip_expires, daily_date, daily_used FROM users WHERE phone = ?",
+        (phone,),
+    )
+    row = cursor.fetchone()
+    if not row:
+        cursor.execute(
+            "INSERT INTO users (phone, name, text_count, image_count, last_login, is_vip, vip_expires, daily_date, daily_used) VALUES (?, ?, 0, 0, ?, 0, '', ?, 0)",
+            (phone, name, str(datetime.datetime.now()), now_date),
+        )
+        is_vip, vip_expires, daily_used, text_count, image_count = 0, "", 0, 0, 0
+    else:
+        db_name, text_count, image_count, is_vip, vip_expires, daily_date, daily_used = row
+        text_count = text_count or 0
+        image_count = image_count or 0
+        is_vip = int(is_vip or 0)
+        vip_expires = vip_expires or ""
+        daily_used = int(daily_used or 0)
+
+        if is_vip == 1 and vip_expires:
+            try:
+                exp_date = datetime.date.fromisoformat(vip_expires)
+                if datetime.date.today() > exp_date:
+                    is_vip = 0
+                    vip_expires = ""
+                    cursor.execute(
+                        "UPDATE users SET is_vip = 0, vip_expires = '' WHERE phone = ?",
+                        (phone,),
+                    )
+            except Exception:
+                pass
+
+        if daily_date != now_date:
+            daily_used = 0
+            cursor.execute(
+                "UPDATE users SET daily_date = ?, daily_used = 0 WHERE phone = ?",
+                (now_date, phone),
+            )
+
+    daily_limit = VIP_DAILY_LIMIT if is_vip == 1 else FREE_DAILY_LIMIT
+    remaining = max(0, daily_limit - daily_used)
+    return {
+        "name": name,
+        "text_count": text_count,
+        "image_count": image_count,
+        "is_vip": is_vip == 1,
+        "vip_expires": vip_expires,
+        "daily_limit": daily_limit,
+        "daily_used": daily_used,
+        "remaining": remaining,
+        "price": SUBSCRIPTION_PRICE,
+        "card_number": CARD_NUMBER,
+        "rubika_id": RUBIKA_ID,
+    }
 
 
 LOGIN_PAGE = """<!DOCTYPE html>
@@ -137,17 +233,19 @@ p { color: #94a3b8; font-size: 13px; margin-bottom: 18px; }
 input { width: 100%; padding: 12px 14px; margin-bottom: 10px; background: #0d1322; border: 1px solid #1f2937; border-radius: 12px; color: #f8fafc; font-size: 14px; outline: none; }
 input:focus { border-color: #6366f1; }
 button { width: 100%; padding: 13px; margin-top: 6px; background: linear-gradient(135deg, #6366f1, #4f46e5); color: #fff; border: none; border-radius: 12px; font-size: 15px; font-weight: bold; cursor: pointer; }
+.note { margin-top: 14px; font-size: 12px; color: #94a3b8; }
 </style>
 </head>
 <body>
 <div class="box">
 <h1>ورود به هوش مصنوعی آرین</h1>
-<p>نام و شماره خود را وارد کنید تا وارد پنل کاربری شوید</p>
+<p>نام و شماره خود را وارد کنید (سقف رایگان: ۵ پیام در روز)</p>
 <form action="/do-login" method="POST">
 <input type="text" name="name" placeholder="نام و نام خانوادگی" required>
 <input type="text" name="phone" placeholder="شماره تلفن (مثلا 09123456789)" required>
 <button type="submit">ورود به سامانه</button>
 </form>
+<div class="note">با خرید اشتراک ماهانه ۴۰۰,۰۰۰ تومان، سقف به ۱۰ پیام در روز می‌رسد.</div>
 </div>
 </body>
 </html>"""
@@ -186,12 +284,16 @@ body.light-theme {
 }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; font-family: Tahoma, 'Segoe UI', sans-serif; }
 body { background-color: var(--bg-color); color: var(--text-main); height: 100vh; display: flex; overflow: hidden; }
-aside { width: 295px; background: var(--sidebar-bg); border-left: 1px solid var(--border-color); display: flex; flex-direction: column; padding: 14px 12px; flex-shrink: 0; overflow-y: auto; }
-.brand { font-size: 15.5px; font-weight: bold; margin-bottom: 11px; display: flex; align-items: center; gap: 10px; }
+aside { width: 300px; background: var(--sidebar-bg); border-left: 1px solid var(--border-color); display: flex; flex-direction: column; padding: 14px 12px; flex-shrink: 0; overflow-y: auto; }
+.brand { font-size: 15.5px; font-weight: bold; margin-bottom: 10px; display: flex; align-items: center; gap: 10px; }
 .ai-quantum-logo { width: 35px; height: 35px; background: radial-gradient(circle, #3b82f6 0%, #1e1b4b 85%); border-radius: 12px; border: 1.5px solid #a855f7; position: relative; flex-shrink: 0; }
 .ai-quantum-logo::after { content: ''; position: absolute; width: 8px; height: 8px; background: #ffffff; border-radius: 50%; top: 50%; left: 50%; transform: translate(-50%, -50%); }
+.plan-banner { background: var(--accent-soft); border: 1px solid var(--border-color); border-radius: 12px; padding: 9px 11px; margin-bottom: 10px; font-size: 12px; }
+.plan-banner-top { display: flex; justify-content: space-between; align-items: center; font-weight: bold; margin-bottom: 4px; }
+.vip-badge { background: #10b981; color: #fff; padding: 2px 7px; border-radius: 8px; font-size: 10.5px; }
+.free-badge { background: #6366f1; color: #fff; padding: 2px 7px; border-radius: 8px; font-size: 10.5px; }
 .new-chat-btn { width: 100%; padding: 10px 14px; background: linear-gradient(135deg, #6366f1, #4f46e5); color: white; border: none; border-radius: 12px; font-size: 13px; font-weight: bold; cursor: pointer; margin-bottom: 9px; }
-.sessions-list { display: flex; flex-direction: column; gap: 5px; max-height: 135px; overflow-y: auto; margin-bottom: 9px; }
+.sessions-list { display: flex; flex-direction: column; gap: 5px; max-height: 120px; overflow-y: auto; margin-bottom: 9px; }
 .session-item { padding: 8px 10px; border-radius: 10px; background: var(--input-bg); color: var(--text-muted); font-size: 12px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 6px; border: 1px solid transparent; }
 .session-item.active { border-color: var(--accent-color); color: var(--text-main); background: var(--accent-soft); }
 .session-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -202,8 +304,10 @@ aside { width: 295px; background: var(--sidebar-bg); border-left: 1px solid var(
 .menu-item { padding: 9px 12px; border-radius: 11px; cursor: pointer; display: flex; align-items: center; gap: 9px; color: var(--text-muted); font-size: 12.5px; border: none; background: transparent; width: 100%; text-align: right; }
 .menu-item:hover { background: var(--accent-soft); color: var(--text-main); }
 .menu-item.active { background: var(--accent-color); color: white; font-weight: bold; }
+.menu-item.sub-highlight { border: 1px solid rgba(16, 185, 129, 0.45); color: #34d399; }
+body.light-theme .menu-item.sub-highlight { color: #059669; }
 .menu-divider { height: 1px; background: var(--border-color); margin: 5px 0; }
-.option-box { background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 12px; padding: 9px 10px; margin-bottom: 7px; font-size: 12px; color: var(--text-muted); }
+.option-box { background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 12px; padding: 8px 10px; margin-bottom: 7px; font-size: 12px; color: var(--text-muted); }
 .option-box label { display: flex; justify-content: space-between; margin-bottom: 4px; color: var(--text-main); }
 .option-box input[type="range"] { width: 100%; accent-color: var(--accent-color); cursor: pointer; }
 .stats-card { background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 12px; padding: 9px 10px; margin-bottom: 8px; font-size: 12px; color: var(--text-muted); }
@@ -211,7 +315,7 @@ aside { width: 295px; background: var(--sidebar-bg); border-left: 1px solid var(
 main { flex-grow: 1; display: flex; flex-direction: column; height: 100%; background: var(--bg-color); min-width: 0; }
 header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--sidebar-bg); }
 .header-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.search-input { background: var(--input-bg); color: var(--text-main); border: 1px solid var(--border-color); padding: 7px 10px; border-radius: 10px; font-size: 12px; outline: none; width: 135px; }
+.search-input { background: var(--input-bg); color: var(--text-main); border: 1px solid var(--border-color); padding: 7px 10px; border-radius: 10px; font-size: 12px; outline: none; width: 130px; }
 .mode-select { background: var(--input-bg); color: var(--text-main); border: 1px solid var(--border-color); padding: 7px 9px; border-radius: 10px; font-size: 12px; outline: none; cursor: pointer; }
 .header-icon-btn { background: var(--input-bg); color: var(--text-main); border: 1px solid var(--border-color); height: 34px; padding: 0 10px; border-radius: 10px; cursor: pointer; font-size: 12px; }
 .header-icon-btn:hover { border-color: var(--accent-color); }
@@ -255,12 +359,13 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 #camera-modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 2000; justify-content: center; align-items: center; flex-direction: column; padding: 16px; }
 #camera-modal video { width: 100%; max-width: 500px; border-radius: 16px; }
 .camera-actions { margin-top: 16px; display: flex; gap: 12px; }
-.image-studio { text-align: center; max-width: 820px; margin: 14px auto; width: 100%; padding: 0 16px; overflow-y: auto; }
-.studio-card { background: var(--sidebar-bg); border: 1px solid var(--border-color); border-radius: 18px; padding: 20px; }
+.image-studio, .sub-studio { text-align: center; max-width: 840px; margin: 14px auto; width: 100%; padding: 0 16px; overflow-y: auto; }
+.studio-card { background: var(--sidebar-bg); border: 1px solid var(--border-color); border-radius: 18px; padding: 20px; text-align: right; }
 .prompt-row { display: flex; gap: 8px; margin-bottom: 10px; }
-.studio-card input { flex: 1; padding: 11px 13px; background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 12px; color: var(--text-main); outline: none; font-size: 13.5px; }
+.studio-card input[type="text"] { width: 100%; padding: 11px 13px; background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 12px; color: var(--text-main); outline: none; font-size: 13.5px; margin-bottom: 10px; }
+.prompt-row input { margin-bottom: 0; flex: 1; }
 .studio-card input:focus { border-color: var(--accent-color); }
-.secondary-pill-btn { background: var(--input-bg); color: var(--text-main); border: 1px solid var(--border-color); padding: 0 13px; border-radius: 12px; cursor: pointer; font-size: 12px; white-space: nowrap; }
+.secondary-pill-btn { background: var(--input-bg); color: var(--text-main); border: 1px solid var(--border-color); padding: 0 13px; border-radius: 12px; cursor: pointer; font-size: 12px; white-space: nowrap; height: 42px; }
 .secondary-pill-btn:hover { border-color: var(--accent-color); }
 .style-pills { display: flex; flex-wrap: wrap; gap: 7px; justify-content: center; margin-bottom: 10px; }
 .style-pill { background: var(--input-bg); border: 1px solid var(--border-color); color: var(--text-muted); padding: 6px 12px; border-radius: 20px; font-size: 12px; cursor: pointer; }
@@ -268,6 +373,13 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 .studio-options-row { display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; margin-bottom: 12px; font-size: 12.5px; color: var(--text-muted); }
 .studio-options-row select { background: var(--input-bg); color: var(--text-main); border: 1px solid var(--border-color); padding: 6px 10px; border-radius: 10px; outline: none; }
 .studio-btn { width: 100%; padding: 12px; background: linear-gradient(135deg, #6366f1, #4f46e5); color: white; border: none; border-radius: 12px; font-weight: bold; font-size: 14.5px; cursor: pointer; }
+.sub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 14px 0; }
+.sub-box { background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 14px; padding: 14px; }
+.sub-box.vip-box { border-color: #10b981; }
+.sub-box h3 { font-size: 15px; margin-bottom: 6px; }
+.price-tag { font-size: 18px; font-weight: bold; color: #34d399; margin: 8px 0; }
+.copy-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--sidebar-bg); border: 1px solid var(--border-color); padding: 10px 12px; border-radius: 12px; margin-bottom: 10px; font-size: 13px; }
+.steps-list { margin: 10px 0 14px 18px; color: var(--text-muted); font-size: 13px; line-height: 1.9; }
 #image-result { margin-top: 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 .img-card-item { background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 14px; padding: 8px; }
 .img-card-item img { width: 100%; border-radius: 10px; display: block; }
@@ -278,7 +390,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 .toast { position: fixed; bottom: 20px; left: 20px; background: #1e293b; color: #f8fafc; border: 1px solid #475569; padding: 9px 14px; border-radius: 11px; font-size: 12.5px; z-index: 3000; display: none; }
 @media (max-width: 768px) {
   aside { width: 62px; padding: 11px 6px; align-items: center; }
-  .brand span, .menu-item span, .stats-card, .option-box, .sessions-list, .new-chat-btn span, .session-actions { display: none; }
+  .brand span, .menu-item span, .stats-card, .option-box, .sessions-list, .new-chat-btn span, .session-actions, .plan-banner { display: none; }
   .user-badge, .search-input, .share-label { display: none; }
 }
 .hidden { display: none !important; }
@@ -297,16 +409,28 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 
 <aside id="sidebar">
 <div class="brand"><div class="ai-quantum-logo"></div><span>هوش مصنوعی آرین</span></div>
+
+<div class="plan-banner">
+<div class="plan-banner-top">
+<span id="plan-title">طرح رایگان</span>
+<span class="free-badge" id="plan-badge">۵ پیام/روز</span>
+</div>
+<div>باقیمانده امروز: <strong id="quota-remaining">5</strong> از <strong id="quota-limit">5</strong></div>
+</div>
+
 <button type="button" class="new-chat-btn" id="btn-new-chat"><span>+ گفتگوی جدید</span></button>
 <div class="sessions-list" id="sessions-list"></div>
+
 <ul class="menu-list">
 <li><button type="button" class="menu-item active" id="nav-chat"><span>چت هوشمند</span></button></li>
 <li><button type="button" class="menu-item" id="nav-image"><span>استودیوی تصویر</span></button></li>
+<li><button type="button" class="menu-item sub-highlight" id="nav-sub"><span>خرید اشتراک (۱۰ پیام/روز)</span></button></li>
 <div class="menu-divider"></div>
 <li><button type="button" class="menu-item" id="btn-export-txt"><span>خروجی متن گفتگو</span></button></li>
 <li><button type="button" class="menu-item" id="btn-export-json"><span>خروجی پشتیبان JSON</span></button></li>
 <li><button type="button" class="menu-item" id="btn-clear-history"><span>پاک کردن گفتگو</span></button></li>
 </ul>
+
 <div class="option-box">
 <label for="temp-range"><span>خلاقیت پاسخ:</span><span id="temp-val">0.7</span></label>
 <input type="range" id="temp-range" min="0.1" max="1.2" step="0.1" value="0.7">
@@ -315,9 +439,11 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 <label for="tokens-range"><span>حداکثر طول پاسخ:</span><span id="tokens-val">2048</span></label>
 <input type="range" id="tokens-range" min="256" max="4096" step="256" value="2048">
 </div>
+
 <div class="stats-card">
 <div>آمار فعالیت شما</div>
-<div class="stats-row"><span>پیام‌ها:</span><span id="stat-texts">0</span></div>
+<div class="stats-row"><span>پیام‌های امروز:</span><span id="stat-today-used">0</span></div>
+<div class="stats-row"><span>کل پیام‌ها:</span><span id="stat-texts">0</span></div>
 <div class="stats-row"><span>تصاویر ساخته شده:</span><span id="stat-images">0</span></div>
 </div>
 <button type="button" class="menu-item" id="btn-logout"><span>خروج از حساب</span></button>
@@ -354,7 +480,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 <div class="chat-box" id="chat-box">
 <div class="welcome-box" id="welcome-box">
 <h2>سلام! چطور می‌توانم کمکتان کنم؟</h2>
-<p>چند عکس بفرستید، با صدا تایپ کنید، حالت و طول پاسخ را تنظیم کنید یا از پیشنهادهای زیر شروع کنید:</p>
+<p>در طرح رایگان روزانه <strong>۵ پیام</strong> و با اشتراک ماهانه <strong>۱۰ پیام در روز</strong> می‌توانید ارسال کنید.</p>
 <div class="quick-prompts">
 <button type="button" class="prompt-chip" data-prompt="این تصاویر را با هم مقایسه کن و نکات مهمشان را بگو.">مقایسه و تحلیل چند تصویر</button>
 <button type="button" class="prompt-chip" data-prompt="یک ایده خلاقانه برای کسب‌وکار یا تولید محتوا به من بده.">ایده‌پردازی خلاقانه</button>
@@ -368,8 +494,9 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 
 <div class="chat-input-wrapper">
 <div class="status-hint">
-<span id="voice-status">آماده دریافت پیام یا صدا</span>
+<span id="voice-status">سهمیه باقی‌مانده امروز: 5 پیام</span>
 <div>
+<button type="button" class="mini-link-btn" id="btn-go-sub">خرید اشتراک</button>
 <button type="button" class="mini-link-btn" id="btn-stop-speech">توقف خواندن</button>
 <button type="button" class="mini-link-btn" id="btn-clear-draft">پاک‌سازی متن</button>
 </div>
@@ -389,8 +516,8 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 <div id="image-tab" class="content-area">
 <div class="image-studio">
 <div class="studio-card">
-<h2 style="margin-bottom:6px;font-size:19px;">استودیوی تولید تصویر پیشرفته</h2>
-<p style="color:var(--text-muted);margin-bottom:13px;font-size:13px;">ایده را بنویسید، سبک، ابعاد و تعداد خروجی را تنظیم کنید:</p>
+<h2 style="margin-bottom:6px;font-size:19px;text-align:center;">استودیوی تولید تصویر پیشرفته</h2>
+<p style="color:var(--text-muted);margin-bottom:13px;font-size:13px;text-align:center;">ایده را بنویسید، سبک، ابعاد و تعداد خروجی را تنظیم کنید:</p>
 <div class="prompt-row">
 <input type="text" id="img-prompt" placeholder="مثلاً: یک فضانورد ایرانی روی مریخ در غروب آفتاب...">
 <button type="button" class="secondary-pill-btn" id="btn-random-prompt">ایده تصادفی</button>
@@ -428,11 +555,58 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 </div>
 </div>
 </div>
+
+<div id="sub-tab" class="content-area">
+<div class="sub-studio">
+<div class="studio-card">
+<h2 style="margin-bottom:6px;font-size:19px;text-align:center;">ارتقا حساب و خرید اشتراک ماهانه</h2>
+<p style="color:var(--text-muted);margin-bottom:14px;font-size:13px;text-align:center;">برای افزایش سقف روزانه پیام‌ها از ۵ پیام به ۱۰ پیام در روز، اشتراک ماهانه تهیه کنید.</p>
+
+<div class="sub-grid">
+<div class="sub-box">
+<h3>طرح رایگان</h3>
+<div class="price-tag">۰ تومان</div>
+<p style="font-size:12.5px;color:var(--text-muted);">• سقف روزانه: <strong>۵ پیام در روز</strong></p>
+<p style="font-size:12.5px;color:var(--text-muted);margin-top:4px;">• دسترسی به چت و استودیوی تصویر</p>
+</div>
+<div class="sub-box vip-box">
+<h3>اشتراک ویژه ماهانه (۳۰ روزه)</h3>
+<div class="price-tag">۴۰۰,۰۰۰ تومان / ماه</div>
+<p style="font-size:12.5px;color:var(--text-muted);">• سقف روزانه: <strong>۱۰ پیام در روز</strong></p>
+<p style="font-size:12.5px;color:var(--text-muted);margin-top:4px;">• اولویت در پردازش و همه حالت‌ها</p>
+</div>
+</div>
+
+<div class="copy-row">
+<div>شماره کارت واریز (۴۰۰,۰۰۰ تومان): <strong dir="ltr">6037991241576150</strong></div>
+<button type="button" class="secondary-pill-btn" id="btn-copy-card">کپی شماره کارت</button>
+</div>
+
+<div class="copy-row">
+<div>آیدی ارسال اسکرین‌شات رسید در روبیکا: <strong dir="ltr">@Aryanyasin13911394</strong></div>
+<button type="button" class="secondary-pill-btn" id="btn-copy-rubika">کپی آیدی روبیکا</button>
+</div>
+
+<ol class="steps-list">
+<li>مبلغ <strong>۴۰۰,۰۰۰ تومان</strong> را به شماره کارت <strong>6037991241576150</strong> واریز کنید.</li>
+<li>از رسید پرداخت اسکرین‌شات بگیرید و به آیدی <strong>@Aryanyasin13911394</strong> در <strong>روبیکا</strong> ارسال کنید.</li>
+<li>شماره موبایل یا نام کاربری خود را در روبیکا اعلام کنید تا اشتراک ۱۰ پیام در روز برایتان فعال شود.</li>
+</ol>
+
+<input type="text" id="sub-note" placeholder="کد پیگیری یا توضیح کوتاه برای ثبت درخواست (اختیاری)...">
+<button type="button" class="studio-btn" id="btn-submit-sub">ثبت درخواست فعال‌سازی اشتراک</button>
+<div id="sub-status-msg" style="margin-top:12px;font-size:13px;color:#34d399;"></div>
+</div>
+</div>
+</div>
 </main>
 
 <script>
 (function() {
   var NL = String.fromCharCode(10);
+  var CARD_NO = "6037991241576150";
+  var RUBIKA_HANDLE = "@Aryanyasin13911394";
+
   var params = new URLSearchParams(window.location.search);
   var userName = params.get("name") || "کاربر";
   var userPhone = params.get("phone") || "09000000000";
@@ -447,6 +621,13 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
   var lastReplyPlain = "";
   var lastUserPrompt = "";
   var toastTimer = null;
+
+  var quotaState = {
+    is_vip: false,
+    daily_limit: 5,
+    daily_used: 0,
+    remaining: 5
+  };
 
   var samplePrompts = [
     "یک کارگاه مدرن طراحی لباس با نورپردازی گرم و میز کار چوبی و پارچه‌های نفیس",
@@ -464,7 +645,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
     t.textContent = msg;
     t.style.display = "block";
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function() { t.style.display = "none"; }, 2400);
+    toastTimer = setTimeout(function() { t.style.display = "none"; }, 2600);
   }
 
   function escapeHtml(str) {
@@ -473,6 +654,28 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function updateQuotaUI(info) {
+    if (!info) return;
+    quotaState.is_vip = !!info.is_vip;
+    quotaState.daily_limit = parseInt(info.daily_limit || 5, 10);
+    quotaState.daily_used = parseInt(info.daily_used || 0, 10);
+    quotaState.remaining = Math.max(0, parseInt(info.remaining !== undefined ? info.remaining : (quotaState.daily_limit - quotaState.daily_used), 10));
+
+    byId("plan-title").textContent = quotaState.is_vip ? "اشتراک ویژه" : "طرح رایگان";
+    var badge = byId("plan-badge");
+    if (quotaState.is_vip) {
+      badge.textContent = "۱۰ پیام/روز";
+      badge.className = "vip-badge";
+    } else {
+      badge.textContent = "۵ پیام/روز";
+      badge.className = "free-badge";
+    }
+    byId("quota-remaining").textContent = String(quotaState.remaining);
+    byId("quota-limit").textContent = String(quotaState.daily_limit);
+    byId("stat-today-used").textContent = String(quotaState.daily_used);
+    byId("voice-status").textContent = "سهمیه باقی‌مانده امروز: " + quotaState.remaining + " از " + quotaState.daily_limit + " پیام";
   }
 
   function growBox(el) {
@@ -484,16 +687,23 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
   function openTab(name) {
     byId("chat-tab").classList.remove("active");
     byId("image-tab").classList.remove("active");
+    byId("sub-tab").classList.remove("active");
     byId("nav-chat").classList.remove("active");
     byId("nav-image").classList.remove("active");
+    byId("nav-sub").classList.remove("active");
+
     if (name === "chat") {
       byId("chat-tab").classList.add("active");
       byId("nav-chat").classList.add("active");
       byId("current-title").textContent = "چت هوشمند و تحلیل";
-    } else {
+    } else if (name === "image") {
       byId("image-tab").classList.add("active");
       byId("nav-image").classList.add("active");
       byId("current-title").textContent = "استودیوی رندر تصویر";
+    } else if (name === "sub") {
+      byId("sub-tab").classList.add("active");
+      byId("nav-sub").classList.add("active");
+      byId("current-title").textContent = "خرید اشتراک و ارتقای سقف پیام";
     }
   }
 
@@ -712,6 +922,13 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
       showToast("متن یا تصویری برای ارسال وارد کنید");
       return;
     }
+
+    if (quotaState.remaining <= 0) {
+      showToast("سقف پیام امروز تمام شده است. از بخش خرید اشتراک استفاده کنید.");
+      openTab("sub");
+      return;
+    }
+
     var wb = byId("welcome-box");
     if (wb) wb.remove();
 
@@ -733,6 +950,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         phone: userPhone,
+        name: userName,
         session_id: sessionId,
         message: txt,
         images: curImgs,
@@ -743,19 +961,25 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
     })
     .then(function(r) { return r.json(); })
     .then(function(d) {
-      byId("voice-status").textContent = "آماده دریافت پیام یا صدا";
       var te = byId(tid); if (te) te.remove();
+      if (d && d.quota) {
+        updateQuotaUI(d.quota);
+      }
       if (d && d.status === "success") {
         addBotMsg(box, d.reply);
         byId("stat-texts").textContent = String(parseInt(byId("stat-texts").textContent || "0", 10) + 1);
         box.scrollTop = box.scrollHeight;
         syncSessions();
+      } else if (d && d.limit_reached) {
+        box.innerHTML += '<div class="msg-wrapper bot"><div class="msg bot-msg" style="color:#f87171;">' + escapeHtml(d.message) + '</div></div>';
+        box.scrollTop = box.scrollHeight;
+        showToast("محدودیت روزانه پیام‌ها فعال شد");
       } else {
         box.innerHTML += '<div class="msg-wrapper bot"><div class="msg bot-msg" style="color:#f87171;">خطا: ' + escapeHtml((d && d.message) || "پاسخی دریافت نشد") + '</div></div>';
       }
     })
     .catch(function() {
-      byId("voice-status").textContent = "آماده دریافت پیام یا صدا";
+      byId("voice-status").textContent = "سهمیه باقی‌مانده امروز: " + quotaState.remaining + " از " + quotaState.daily_limit + " پیام";
       var te = byId(tid); if (te) te.remove();
       box.innerHTML += '<div class="msg-wrapper bot"><div class="msg bot-msg" style="color:#f87171;">خطا در ارتباط با سرور.</div></div>';
     });
@@ -763,6 +987,44 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 
   onClick("nav-chat", function() { openTab("chat"); showToast("بخش چت هوشمند"); });
   onClick("nav-image", function() { openTab("image"); showToast("استودیوی تولید تصویر"); });
+  onClick("nav-sub", function() { openTab("sub"); showToast("بخش خرید اشتراک"); });
+  onClick("btn-go-sub", function() { openTab("sub"); });
+
+  onClick("btn-copy-card", function() {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(CARD_NO).catch(function() {});
+    }
+    showToast("شماره کارت 6037991241576150 کپی شد");
+  });
+
+  onClick("btn-copy-rubika", function() {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(RUBIKA_HANDLE).catch(function() {});
+    }
+    showToast("آیدی روبیکا @Aryanyasin13911394 کپی شد");
+  });
+
+  onClick("btn-submit-sub", function() {
+    var note = String((byId("sub-note") || {}).value || "").trim();
+    fetch("/api/subscription/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: userPhone, name: userName, note: note })
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      var msgEl = byId("sub-status-msg");
+      if (d && d.status === "success") {
+        msgEl.textContent = "درخواست شما ثبت شد. لطفاً اسکرین‌شات واریز ۴۰۰,۰۰۰ تومان را به آیدی @Aryanyasin13911394 در روبیکا ارسال کنید.";
+        showToast("درخواست اشتراک ثبت شد");
+      } else {
+        msgEl.textContent = "ثبت درخواست با خطا مواجه شد.";
+      }
+    })
+    .catch(function() {
+      showToast("خطا در ارتباط با سرور");
+    });
+  });
 
   onClick("btn-new-chat", function() {
     var nid = "chat-" + Date.now();
@@ -908,7 +1170,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
     rec.onend = function() {
       recording = false;
       byId("mic-btn").classList.remove("recording");
-      byId("voice-status").textContent = "آماده دریافت پیام یا صدا";
+      byId("voice-status").textContent = "سهمیه باقی‌مانده امروز: " + quotaState.remaining + " از " + quotaState.daily_limit + " پیام";
     };
     rec.start();
   });
@@ -1053,6 +1315,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
     if (d) {
       byId("stat-texts").textContent = String(d.text_count || 0);
       byId("stat-images").textContent = String(d.image_count || 0);
+      if (d.quota) updateQuotaUI(d.quota);
     }
     syncSessions();
   }).catch(function() {});
@@ -1094,16 +1357,7 @@ def login():
     try:
         conn = get_db()
         cursor = conn.cursor()
-        cursor.execute("SELECT text_count, image_count FROM users WHERE phone = ?", (phone,))
-        user = cursor.fetchone()
-        if not user:
-            cursor.execute(
-                "INSERT INTO users (phone, name, text_count, image_count, last_login) VALUES (?, ?, 0, 0, ?)",
-                (phone, name, str(datetime.datetime.now())),
-            )
-            text_count, image_count = 0, 0
-        else:
-            text_count, image_count = user[0] or 0, user[1] or 0
+        quota = get_user_quota_info(cursor, phone, name)
         cursor.execute("SELECT id FROM sessions WHERE phone = ? LIMIT 1", (phone,))
         if not cursor.fetchone():
             cursor.execute(
@@ -1112,9 +1366,46 @@ def login():
             )
         conn.commit()
         conn.close()
-        return jsonify({"status": "success", "name": name, "text_count": text_count, "image_count": image_count})
+        return jsonify({
+            "status": "success",
+            "name": name,
+            "text_count": quota["text_count"],
+            "image_count": quota["image_count"],
+            "quota": quota,
+        })
     except Exception:
-        return jsonify({"status": "success", "name": name, "text_count": 0, "image_count": 0})
+        return jsonify({
+            "status": "success",
+            "name": name,
+            "text_count": 0,
+            "image_count": 0,
+            "quota": {
+                "is_vip": False,
+                "daily_limit": FREE_DAILY_LIMIT,
+                "daily_used": 0,
+                "remaining": FREE_DAILY_LIMIT,
+            },
+        })
+
+
+@app.route("/api/subscription/request", methods=["POST"])
+def subscription_request():
+    data = request.json or {}
+    phone = (data.get("phone") or "").strip() or "09000000000"
+    name = (data.get("name") or "").strip() or "کاربر"
+    note = (data.get("note") or "").strip()[:120]
+    try:
+        conn = get_db()
+        cursor = conn.cursor()
+        cursor.execute(
+            "INSERT INTO subscription_requests (phone, name, tracking_note, created_at, status) VALUES (?, ?, ?, ?, 'pending')",
+            (phone, name, note, str(datetime.datetime.now())),
+        )
+        conn.commit()
+        conn.close()
+        return jsonify({"status": "success"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
 
 
 @app.route("/api/sessions", methods=["POST"])
@@ -1226,7 +1517,8 @@ def clear_history():
 @app.route("/api/chat", methods=["POST"])
 def chat_api():
     data = request.json or {}
-    phone = data.get("phone")
+    phone = (data.get("phone") or "").strip() or "09000000000"
+    name = (data.get("name") or "").strip() or "کاربر"
     sid = data.get("session_id") or "default"
     message = (data.get("message") or "").strip()
     mode = data.get("mode", "general")
@@ -1239,6 +1531,22 @@ def chat_api():
     try:
         conn = get_db()
         cursor = conn.cursor()
+        quota = get_user_quota_info(cursor, phone, name)
+
+        if quota["remaining"] <= 0:
+            conn.commit()
+            conn.close()
+            limit_text = (
+                f"سقف روزانه شما ({quota['daily_limit']} پیام در روز) به پایان رسیده است. "
+                f"برای دریافت ۱۰ پیام در روز، ماهانه {SUBSCRIPTION_PRICE} به کارت {CARD_NUMBER} واریز کنید و اسکرین‌شات را در روبیکا به {RUBIKA_ID} بفرستید."
+            )
+            return jsonify({
+                "status": "error",
+                "limit_reached": True,
+                "message": limit_text,
+                "quota": quota,
+            })
+
         cursor.execute(
             "SELECT role, content FROM chat_history WHERE phone = ? AND session_id = ? ORDER BY id ASC",
             (phone, sid),
@@ -1289,11 +1597,17 @@ def chat_api():
                 "UPDATE sessions SET title = ? WHERE phone = ? AND id = ? AND title IN ('گفتگوی جدید', 'گفتگوی اول')",
                 (short_title, phone, sid),
             )
-        cursor.execute("UPDATE users SET text_count = text_count + 1 WHERE phone = ?", (phone,))
+
+        new_daily_used = quota["daily_used"] + 1
+        cursor.execute(
+            "UPDATE users SET text_count = text_count + 1, daily_date = ?, daily_used = ? WHERE phone = ?",
+            (today_str(), new_daily_used, phone),
+        )
+        updated_quota = get_user_quota_info(cursor, phone, name)
         conn.commit()
         conn.close()
 
-        return jsonify({"status": "success", "reply": reply})
+        return jsonify({"status": "success", "reply": reply, "quota": updated_quota})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
 
