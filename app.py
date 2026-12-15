@@ -565,7 +565,10 @@ HTML_TEMPLATE = """
                 var loginEl = byId("login-container");
                 var sideEl = byId("sidebar");
                 var mainEl = byId("main-app");
-                if (loginEl) loginEl.style.display = "none";
+                if (loginEl) {
+                    loginEl.classList.add("hidden");
+                    loginEl.style.display = "none";
+                }
                 if (sideEl) sideEl.classList.remove("hidden");
                 if (mainEl) mainEl.classList.remove("hidden");
 
@@ -966,9 +969,9 @@ HTML_TEMPLATE = """
                 });
             }
 
-            document.addEventListener("DOMContentLoaded", function() {
-                byId("login-submit-btn").addEventListener("click", doLogin);
-                byId("new-chat-btn").addEventListener("click", function() {
+            function initApp() {
+                if (byId("login-submit-btn")) byId("login-submit-btn").onclick = doLogin;
+                if (byId("new-chat-btn")) byId("new-chat-btn").onclick = function() {
                     var newId = "chat-" + Date.now();
                     currentSessionId = newId;
                     switchTab("chat");
@@ -977,10 +980,10 @@ HTML_TEMPLATE = """
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({ phone: currentUserPhone, session_id: newId, title: "گفتگوی جدید" })
                     }).then(function() { loadSessions(); }).catch(function() {});
-                });
-                byId("nav-chat").addEventListener("click", function() { switchTab("chat"); });
-                byId("nav-image").addEventListener("click", function() { switchTab("image"); });
-                byId("export-txt-btn").addEventListener("click", function() {
+                };
+                if (byId("nav-chat")) byId("nav-chat").onclick = function() { switchTab("chat"); };
+                if (byId("nav-image")) byId("nav-image").onclick = function() { switchTab("image"); };
+                if (byId("export-txt-btn")) byId("export-txt-btn").onclick = function() {
                     var lines = [];
                     document.querySelectorAll("#chat-box .msg-wrapper").forEach(function(w) {
                         var who = w.classList.contains("user") ? "کاربر" : "آرین چت";
@@ -998,8 +1001,8 @@ HTML_TEMPLATE = """
                     a.download = "arian-chat.txt";
                     a.click();
                     URL.revokeObjectURL(url);
-                });
-                byId("clear-history-btn").addEventListener("click", function() {
+                };
+                if (byId("clear-history-btn")) byId("clear-history-btn").onclick = function() {
                     fetch("/api/clear_history", {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
@@ -1007,36 +1010,36 @@ HTML_TEMPLATE = """
                     }).then(function() {
                         byId("chat-box").innerHTML = '<div class="msg-wrapper bot"><div class="msg bot-msg">تاریخچه این گفتگو پاک شد.</div></div>';
                     }).catch(function() {});
-                });
-                byId("logout-btn").addEventListener("click", function() { location.reload(); });
-                byId("temp-range").addEventListener("input", function() {
+                };
+                if (byId("logout-btn")) byId("logout-btn").onclick = function() { location.reload(); };
+                if (byId("temp-range")) byId("temp-range").oninput = function() {
                     byId("temp-val").innerText = this.value;
-                });
-                byId("chat-search").addEventListener("input", function() {
+                };
+                if (byId("chat-search")) byId("chat-search").oninput = function() {
                     var q = (this.value || "").trim().toLowerCase();
                     document.querySelectorAll("#chat-box .msg-wrapper").forEach(function(w) {
                         if (!q) w.classList.remove("hidden");
                         else w.classList.toggle("hidden", (w.innerText || "").toLowerCase().indexOf(q) === -1);
                     });
-                });
-                byId("share-btn").addEventListener("click", function() {
+                };
+                if (byId("share-btn")) byId("share-btn").onclick = function() {
                     shareContent("هوش مصنوعی آرین", lastBotPlainText ? lastBotPlainText.slice(0, 500) : "سامانه هوش مصنوعی آرین", window.location.href);
-                });
-                byId("theme-btn").addEventListener("click", function() {
+                };
+                if (byId("theme-btn")) byId("theme-btn").onclick = function() {
                     document.body.classList.toggle("light-theme");
                     byId("theme-icon").innerText = document.body.classList.contains("light-theme") ? "🌙" : "☀️";
-                });
-                byId("clear-pin-btn").addEventListener("click", function() {
+                };
+                if (byId("clear-pin-btn")) byId("clear-pin-btn").onclick = function() {
                     byId("pinned-bar").classList.add("hidden");
-                });
-                byId("stop-speak-btn").addEventListener("click", stopSpeaking);
-                byId("clear-draft-btn").addEventListener("click", function() {
+                };
+                if (byId("stop-speak-btn")) byId("stop-speak-btn").onclick = stopSpeaking;
+                if (byId("clear-draft-btn")) byId("clear-draft-btn").onclick = function() {
                     var inp = byId("user-msg");
                     inp.value = "";
                     autoResize(inp);
-                });
-                byId("attach-btn").addEventListener("click", function() { byId("file-input").click(); });
-                byId("file-input").addEventListener("change", function(event) {
+                };
+                if (byId("attach-btn")) byId("attach-btn").onclick = function() { byId("file-input").click(); };
+                if (byId("file-input")) byId("file-input").onchange = function(event) {
                     Array.from(event.target.files || []).forEach(function(file) {
                         if (!file.type || file.type.indexOf("image/") !== 0) return;
                         var reader = new FileReader();
@@ -1049,20 +1052,20 @@ HTML_TEMPLATE = """
                         reader.readAsDataURL(file);
                     });
                     event.target.value = "";
-                });
-                byId("camera-btn").addEventListener("click", function() {
+                };
+                if (byId("camera-btn")) byId("camera-btn").onclick = function() {
                     var modal = byId("camera-modal");
                     var video = byId("camera-stream");
                     modal.style.display = "flex";
                     navigator.mediaDevices.getUserMedia({ video: true, audio: false })
                         .then(function(stream) { mediaStream = stream; video.srcObject = stream; })
                         .catch(function() { alert("دسترسی به دوربین امکان‌پذیر نیست."); modal.style.display = "none"; });
-                });
-                byId("cam-close-btn").addEventListener("click", function() {
+                };
+                if (byId("cam-close-btn")) byId("cam-close-btn").onclick = function() {
                     if (mediaStream) mediaStream.getTracks().forEach(function(t) { t.stop(); });
                     byId("camera-modal").style.display = "none";
-                });
-                byId("cam-capture-btn").addEventListener("click", function() {
+                };
+                if (byId("cam-capture-btn")) byId("cam-capture-btn").onclick = function() {
                     var video = byId("camera-stream");
                     var canvas = document.createElement("canvas");
                     canvas.width = video.videoWidth;
@@ -1074,42 +1077,50 @@ HTML_TEMPLATE = """
                     });
                     if (mediaStream) mediaStream.getTracks().forEach(function(t) { t.stop(); });
                     byId("camera-modal").style.display = "none";
-                });
-                byId("mic-btn").addEventListener("click", toggleVoiceInput);
-                byId("user-msg").addEventListener("input", function() { autoResize(this); });
-                byId("user-msg").addEventListener("keydown", function(e) {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        sendMessage();
-                    }
-                });
-                byId("send-btn").addEventListener("click", sendMessage);
-                byId("gen-img-btn").addEventListener("click", generateImage);
+                };
+                if (byId("mic-btn")) byId("mic-btn").onclick = toggleVoiceInput;
+                if (byId("user-msg")) {
+                    byId("user-msg").oninput = function() { autoResize(this); };
+                    byId("user-msg").onkeydown = function(e) {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                            e.preventDefault();
+                            sendMessage();
+                        }
+                    };
+                }
+                if (byId("send-btn")) byId("send-btn").onclick = sendMessage;
+                if (byId("gen-img-btn")) byId("gen-img-btn").onclick = generateImage;
 
                 document.querySelectorAll(".prompt-chip").forEach(function(chip) {
-                    chip.addEventListener("click", function() {
+                    chip.onclick = function() {
                         var input = byId("user-msg");
                         input.value = this.getAttribute("data-prompt") || "";
                         input.focus();
                         autoResize(input);
-                    });
+                    };
                 });
                 document.querySelectorAll("#style-pills .style-pill").forEach(function(p) {
-                    p.addEventListener("click", function() {
+                    p.onclick = function() {
                         document.querySelectorAll("#style-pills .style-pill").forEach(function(x) { x.classList.remove("active"); });
                         this.classList.add("active");
                         selectedImgStyle = this.getAttribute("data-style");
-                    });
+                    };
                 });
                 document.querySelectorAll("#ratio-pills .style-pill").forEach(function(p) {
-                    p.addEventListener("click", function() {
+                    p.onclick = function() {
                         document.querySelectorAll("#ratio-pills .style-pill").forEach(function(x) { x.classList.remove("active"); });
                         this.classList.add("active");
                         selectedImgW = parseInt(this.getAttribute("data-w"), 10) || 1024;
                         selectedImgH = parseInt(this.getAttribute("data-h"), 10) || 1024;
-                    });
+                    };
                 });
-            });
+            }
+
+            if (document.readyState === "loading") {
+                document.addEventListener("DOMContentLoaded", initApp);
+            } else {
+                initApp();
+            }
         })();
     </script>
 </body>
