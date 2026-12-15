@@ -379,9 +379,9 @@ HTML_TEMPLATE = """
             </div>
             <h2>ورود به هوش مصنوعی آرین</h2>
             <p style="color: var(--text-muted); margin-bottom: 18px; font-size: 13.5px;">نام و شماره تلفن خود را وارد کنید</p>
-            <input type="text" id="name-input" placeholder="نام و نام خانوادگی">
-            <input type="text" id="phone-input" placeholder="شماره تلفن (مثلا 09123456789)">
-            <button type="button" id="login-submit-btn">ورود به سامانه</button>
+            <input type="text" id="name-input" placeholder="نام و نام خانوادگی" onkeydown="if(event.key==='Enter'){window.arianEnterApp();}">
+            <input type="text" id="phone-input" placeholder="شماره تلفن (مثلا 09123456789)" onkeydown="if(event.key==='Enter'){window.arianEnterApp();}">
+            <button type="button" id="login-submit-btn" onclick="window.arianEnterApp()">ورود به سامانه</button>
         </div>
     </div>
 
@@ -587,13 +587,13 @@ HTML_TEMPLATE = """
                 .catch(function() {});
             }
 
-            function doLogin() {
+            window.arianEnterApp = function() {
                 var nEl = byId("name-input");
                 var pEl = byId("phone-input");
                 var name = (nEl && nEl.value ? nEl.value : "").trim() || "کاربر";
                 var phone = (pEl && pEl.value ? pEl.value : "").trim() || "09000000000";
                 openMainWorkspace(name, phone);
-            }
+            };
 
             function switchTab(tabName) {
                 document.querySelectorAll(".content-area").forEach(function(el) { el.classList.remove("active"); });
@@ -978,7 +978,7 @@ HTML_TEMPLATE = """
             }
 
             function initApp() {
-                if (byId("login-submit-btn")) byId("login-submit-btn").onclick = doLogin;
+                if (byId("login-submit-btn")) byId("login-submit-btn").onclick = window.arianEnterApp;
                 if (byId("new-chat-btn")) byId("new-chat-btn").onclick = function() {
                     var newId = "chat-" + Date.now();
                     currentSessionId = newId;
