@@ -498,6 +498,13 @@ HTML_TEMPLATE = """
         var isRecording = false;
         var lastBotPlainText = "";
 
+        function stripKeyFooter(txt) {
+            var s = String(txt || "");
+            var idx = s.indexOf("کلید ");
+            if (idx !== -1) s = s.slice(0, idx);
+            return s.trim();
+        }
+
         function doInstantLogin() {
             var nameEl = document.getElementById("name-input");
             var phoneEl = document.getElementById("phone-input");
@@ -619,16 +626,12 @@ HTML_TEMPLATE = """
                 return;
             }
             window.speechSynthesis.cancel();
-            var cleanText = String(rawOrPlain || "")
-                .replace(/⚙️.*$/gm, "")
-                .replace(/[*_`#>-]/g, " ")
-                .replace(/\s+/g, " ")
-                .trim();
+            var cleanText = stripKeyFooter(rawOrPlain);
             if (!cleanText) return;
 
             var utter = new SpeechSynthesisUtterance(cleanText);
             var voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
-            var faVoice = voices.find(function(v) { return v.lang && v.lang.toLowerCase().startsWith("fa"); });
+            var faVoice = voices.find(function(v) { return v.lang && v.lang.toLowerCase().indexOf("fa") === 0; });
             if (faVoice) {
                 utter.voice = faVoice;
                 utter.lang = faVoice.lang;
@@ -776,7 +779,7 @@ HTML_TEMPLATE = """
         function handleFileSelect(event) {
             var files = Array.from(event.target.files || []);
             files.forEach(function(file) {
-                if (!file.type.startsWith("image/")) return;
+                if (!file.type || file.type.indexOf("image/") !== 0) return;
                 var reader = new FileReader();
                 reader.onload = function(e) {
                     compressImageDataUrl(e.target.result, function(compressed) {
@@ -831,8 +834,8 @@ HTML_TEMPLATE = """
             wrapper.className = "msg-wrapper bot";
             var msgDiv = document.createElement("div");
             msgDiv.className = "msg bot-msg";
-            msgDiv.innerHTML = String(rawReply || "").split(String.fromCharCode(10)).join("<br>");
-            lastBotPlainText = msgDiv.innerText.replace(/⚙️.*$/g, "").trim();
+            msgDiv.innerHTML = String(rawReply || "").split("\n").join("<br>");
+            lastBotPlainText = stripKeyFooter(msgDiv.innerText);
 
             var actions = document.createElement("div");
             actions.className = "msg-actions";
@@ -984,7 +987,7 @@ HTML_TEMPLATE = """
                 ? '<div class="msg-images">' + currentImgs.map(function(src) { return '<img src="' + src + '">'; }).join("") + '</div>'
                 : "";
 
-            var safeText = text.split(String.fromCharCode(10)).join("<br>");
+            var safeText = text.split("\n").join("<br>");
             chatBox.innerHTML += '<div class="msg-wrapper user"><div class="msg user-msg">' + safeText + imgsHtml + '</div></div>';
             input.value = "";
             input.style.height = "44px";
