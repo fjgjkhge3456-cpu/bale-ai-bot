@@ -1,4 +1,4 @@
-from flask import Flask, render_template_string, request, jsonify
+from flask import Flask, render_template_string, request, jsonify, redirect, url_for
 import sqlite3
 import datetime
 import os
@@ -141,6 +141,7 @@ LOGIN_HTML = """
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <title>ورود به هوش مصنوعی آرین</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: Tahoma, 'Segoe UI', sans-serif; }
@@ -181,25 +182,12 @@ LOGIN_HTML = """
         <div class="logo"></div>
         <h1>ورود به سامانه آرین</h1>
         <p>نام و شماره خود را وارد کنید تا وارد صفحه اصلی شوید</p>
-        <input type="text" id="name-inp" placeholder="نام و نام خانوادگی">
-        <input type="text" id="phone-inp" placeholder="شماره تلفن (مثلا 09123456789)">
-        <button type="button" id="enter-btn">ورود به سامانه</button>
+        <form method="POST" action="/login">
+            <input type="text" name="name" id="name-inp" placeholder="نام و نام خانوادگی">
+            <input type="text" name="phone" id="phone-inp" placeholder="شماره تلفن (مثلا 09123456789)">
+            <button type="submit" id="enter-btn">ورود به سامانه</button>
+        </form>
     </div>
-    <script>
-        function goApp() {
-            var n = (document.getElementById("name-inp").value || "").trim() || "کاربر";
-            var p = (document.getElementById("phone-inp").value || "").trim() || "09000000000";
-            try {
-                localStorage.setItem("arian_user_name", n);
-                localStorage.setItem("arian_user_phone", p);
-            } catch (e) {}
-            window.location.href = "/app?name=" + encodeURIComponent(n) + "&phone=" + encodeURIComponent(p);
-        }
-        document.getElementById("enter-btn").onclick = goApp;
-        document.getElementById("phone-inp").onkeydown = function(e) {
-            if (e.key === "Enter") goApp();
-        };
-    </script>
 </body>
 </html>
 """
@@ -211,6 +199,7 @@ MAIN_HTML = """
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <title>هوش مصنوعی پیشرفته آرین</title>
     <style>
         :root {
@@ -512,8 +501,8 @@ MAIN_HTML = """
     <script>
         (function() {
             var params = new URLSearchParams(window.location.search);
-            var currentUserName = params.get("name") || (function() { try { return localStorage.getItem("arian_user_name"); } catch(e){ return null; } })() || "کاربر";
-            var currentUserPhone = params.get("phone") || (function() { try { return localStorage.getItem("arian_user_phone"); } catch(e){ return null; } })() || "09000000000";
+            var currentUserName = params.get("name") || "کاربر";
+            var currentUserPhone = params.get("phone") || "09000000000";
             var currentSessionId = "default";
             var selectedBase64Images = [];
             var mediaStream = null;
@@ -875,8 +864,12 @@ def root_route():
     return render_template_string(LOGIN_HTML)
 
 
-@app.route("/login")
+@app.route("/login", methods=["GET", "POST"])
 def login_page():
+    if request.method == "POST":
+        name = (request.form.get("name") or "").strip() or "کاربر"
+        phone = (request.form.get("phone") or "").strip() or "09000000000"
+        return redirect(url_for("main_app_page", name=name, phone=phone))
     return render_template_string(LOGIN_HTML)
 
 
