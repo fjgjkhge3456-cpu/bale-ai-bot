@@ -72,8 +72,8 @@ def get_gemini_model_and_chat(gemini_history, message, image_objs=None, mode="ge
     return None
 
 
-def init_db():
-    conn = sqlite3.connect("database.db", check_same_thread=False)
+def get_db():
+    conn = sqlite3.connect("database.db", timeout=10, check_same_thread=False)
     cursor = conn.cursor()
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS users (
@@ -102,15 +102,9 @@ def init_db():
             timestamp TEXT
         )
     """)
-    cursor.execute("PRAGMA table_info(chat_history)")
-    cols = [c[1] for c in cursor.fetchall()]
-    if "session_id" not in cols:
-        cursor.execute("ALTER TABLE chat_history ADD COLUMN session_id TEXT DEFAULT 'default'")
     conn.commit()
-    conn.close()
+    return conn
 
-
-init_db()
 
 MANIFEST_JSON = {
     "name": "هوش مصنوعی پیشرفته آرین",
@@ -133,42 +127,18 @@ def manifest():
 @app.route("/sw.js")
 def service_worker():
     sw_code = """
-    const CACHE_NAME = 'arian-chat-v3';
     self.addEventListener('install', (e) => {
-        e.waitUntil(
-            caches.open(CACHE_NAME).then((cache) => cache.addAll(['/']).catch(() => {}))
-        );
         self.skipWaiting();
     });
     self.addEventListener('activate', (e) => {
         e.waitUntil(
-            caches.keys().then((keys) => Promise.all(
-                keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
-            )).then(() => clients.claim())
+            caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+                .then(() => self.clients.claim())
         );
     });
     self.addEventListener('fetch', (e) => {
         if (e.request.method !== 'GET') return;
-        const url = new URL(e.request.url);
-        if (url.origin === location.origin && url.pathname === '/') {
-            e.respondWith(
-                fetch(e.request).then((res) => {
-                    const copy = res.clone();
-                    caches.open(CACHE_NAME).then((c) => c.put(e.request, copy)).catch(() => {});
-                    return res;
-                }).catch(() => caches.match(e.request).then((r) => r || Response.error()))
-            );
-            return;
-        }
-        if (url.hostname.includes('cdnjs.cloudflare.com') || url.hostname.includes('cdn.jsdelivr.net')) {
-            e.respondWith(
-                caches.match(e.request).then((cached) => cached || fetch(e.request).then((res) => {
-                    const copy = res.clone();
-                    caches.open(CACHE_NAME).then((c) => c.put(e.request, copy)).catch(() => {});
-                    return res;
-                }).catch(() => Response.error()))
-            );
-        }
+        e.respondWith(fetch(e.request).catch(() => new Response('', { status: 503 })));
     });
     """
     return app.response_class(sw_code, mimetype="application/javascript")
@@ -183,8 +153,6 @@ HTML_TEMPLATE = """
     <title>هوش مصنوعی پیشرفته آرین</title>
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#6366f1">
-    <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
-    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" rel="stylesheet" media="print" onload="this.media='all'">
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js" defer></script>
@@ -587,25 +555,14 @@ HTML_TEMPLATE = """
             if (el) el.innerText = msg;
         }
 
-        function enterAppUI(name, phone, textCount, imageCount) {
+        function enterAppUI(name, phone) {
             currentUserPhone = phone;
             currentUserName = name;
             document.getElementById("display-name").innerText = name;
-            document.getElementById("stat-texts").innerText = textCount || 0;
-            document.getElementById("stat-images").innerText = imageCount || 0;
             document.getElementById("login-container").classList.add("hidden");
             document.getElementById("sidebar").classList.remove("hidden");
             document.getElementById("main-app").classList.remove("hidden");
-            loadSessions();
-        }
-
-        function loginUser() {
-            const name = document.getElementById("name-input").value.trim();
-            const phone = document.getElementById("phone-input").value.trim();
-            if (!name || !phone) {
-                alert("لطفاً نام و شماره تلفن را وارد کنید.");
-                return;
-            }
+            renderSessions([{ id: "default", title: "گفتگوی اول" }]);
 
             fetch("/api/login", {
                 method: "POST",
@@ -614,15 +571,23 @@ HTML_TEMPLATE = """
             })
             .then((res) => res.json())
             .then((data) => {
-                if (data && data.status === "success") {
-                    enterAppUI(name, phone, data.text_count, data.image_count);
-                } else {
-                    enterAppUI(name, phone, 0, 0);
+                if (data) {
+                    document.getElementById("stat-texts").innerText = data.text_count || 0;
+                    document.getElementById("stat-images").innerText = data.image_count || 0;
                 }
+                loadSessions();
             })
-            .catch(() => {
-                enterAppUI(name, phone, 0, 0);
-            });
+            .catch(() => {});
+        }
+
+        function loginUser() {
+            const name = (document.getElementById("name-input").value || "").trim();
+            const phone = (document.getElementById("phone-input").value || "").trim();
+            if (!name || !phone) {
+                alert("لطفاً نام و شماره تلفن را وارد کنید.");
+                return;
+            }
+            enterAppUI(name, phone);
         }
 
         window.addEventListener("DOMContentLoaded", () => {
@@ -1032,36 +997,34 @@ HTML_TEMPLATE = """
                     const exists = data.sessions.some((s) => s.id === currentSessionId);
                     if (!exists) currentSessionId = data.sessions[0].id;
                     renderSessions(data.sessions);
-                } else {
-                    currentSessionId = "default";
-                    renderSessions([{ id: "default", title: "گفتگوی اول" }]);
                 }
                 loadChatHistory();
             })
-            .catch(() => {
-                currentSessionId = "default";
-                loadChatHistory();
-            });
+            .catch(() => {});
         }
 
         function createNewSession() {
             const newId = "chat-" + Date.now();
+            currentSessionId = newId;
+            switchTab("chat", document.getElementById("nav-chat"));
+            loadChatHistory();
             fetch("/api/sessions/create", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ phone: currentUserPhone, session_id: newId, title: "گفتگوی جدید" })
-            })
-            .then(() => {
-                currentSessionId = newId;
-                switchTab("chat", document.getElementById("nav-chat"));
-                loadSessions();
-            });
+            }).then(() => loadSessions()).catch(() => {});
         }
 
         function selectSession(sid) {
             currentSessionId = sid;
             switchTab("chat", document.getElementById("nav-chat"));
-            loadSessions();
+            renderSessions(
+                Array.from(document.querySelectorAll(".session-item")).map((el) => ({
+                    id: el.querySelector(".session-title").getAttribute("onclick").match(/'([^']+)'/)[1],
+                    title: el.querySelector(".session-title").innerText
+                }))
+            );
+            loadChatHistory();
         }
 
         function deleteSession(sid, ev) {
@@ -1074,7 +1037,7 @@ HTML_TEMPLATE = """
             .then(() => {
                 if (currentSessionId === sid) currentSessionId = "default";
                 loadSessions();
-            });
+            }).catch(() => {});
         }
 
         function filterMessages() {
@@ -1108,26 +1071,6 @@ HTML_TEMPLATE = """
                         }
                     });
                     chatBox.scrollTop = chatBox.scrollHeight;
-                } else {
-                    chatBox.innerHTML = `
-                        <div class="welcome-box" id="welcome-box">
-                            <h2>سلام! چطور می‌توانم کمکتان کنم؟</h2>
-                            <p>چند عکس بفرستید، با صدا تایپ کنید یا از پیشنهادهای زیر شروع کنید:</p>
-                            <div class="quick-prompts">
-                                <div class="prompt-chip" onclick="useQuickPrompt('این تصاویر را با هم مقایسه کن و نکات مهمشان را بگو.')">
-                                    <i class="fa-solid fa-images"></i><span>مقایسه و تحلیل چند تصویر</span>
-                                </div>
-                                <div class="prompt-chip" onclick="useQuickPrompt('یک ایده خلاقانه برای کسب‌وکار یا تولید محتوا به من بده.')">
-                                    <i class="fa-solid fa-lightbulb"></i><span>ایده‌پردازی خلاقانه</span>
-                                </div>
-                                <div class="prompt-chip" onclick="useQuickPrompt('این متن یا کد را بررسی کن و نسخه بهینه‌ترش را بنویس:')">
-                                    <i class="fa-solid fa-code"></i><span>بررسی و اصلاح کد یا متن</span>
-                                </div>
-                                <div class="prompt-chip" onclick="useQuickPrompt('یک برنامه روزانه منظم برای مطالعه و کار به من پیشنهاد بده.')">
-                                    <i class="fa-solid fa-calendar-check"></i><span>برنامه‌ریزی روزانه</span>
-                                </div>
-                            </div>
-                        </div>`;
                 }
             })
             .catch(() => {});
@@ -1139,7 +1082,9 @@ HTML_TEMPLATE = """
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ phone: currentUserPhone, session_id: currentSessionId })
             })
-            .then(() => loadChatHistory())
+            .then(() => {
+                document.getElementById("chat-box").innerHTML = `<div class="msg-wrapper bot"><div class="msg bot-msg">تاریخچه این گفتگو پاک شد.</div></div>`;
+            })
             .catch(() => {});
         }
 
@@ -1261,7 +1206,7 @@ def login():
         return jsonify({"status": "error", "message": "اطلاعات ناقص است."})
 
     try:
-        conn = sqlite3.connect("database.db", check_same_thread=False)
+        conn = get_db()
         cursor = conn.cursor()
         cursor.execute("SELECT text_count, image_count FROM users WHERE phone = ?", (phone,))
         user = cursor.fetchone()
@@ -1292,7 +1237,7 @@ def list_sessions():
     data = request.json or {}
     phone = data.get("phone")
     try:
-        conn = sqlite3.connect("database.db", check_same_thread=False)
+        conn = get_db()
         cursor = conn.cursor()
         cursor.execute("SELECT id, title FROM sessions WHERE phone = ? ORDER BY created_at DESC", (phone,))
         rows = cursor.fetchall()
@@ -1310,7 +1255,7 @@ def create_session_api():
     sid = data.get("session_id") or f"chat-{int(datetime.datetime.now().timestamp())}"
     title = (data.get("title") or "گفتگوی جدید").strip()
     try:
-        conn = sqlite3.connect("database.db", check_same_thread=False)
+        conn = get_db()
         cursor = conn.cursor()
         cursor.execute(
             "INSERT OR IGNORE INTO sessions (id, phone, title, created_at) VALUES (?, ?, ?, ?)",
@@ -1329,7 +1274,7 @@ def delete_session_api():
     phone = data.get("phone")
     sid = data.get("session_id")
     try:
-        conn = sqlite3.connect("database.db", check_same_thread=False)
+        conn = get_db()
         cursor = conn.cursor()
         cursor.execute("DELETE FROM chat_history WHERE phone = ? AND session_id = ?", (phone, sid))
         if sid != "default":
@@ -1347,7 +1292,7 @@ def get_history():
     phone = data.get("phone")
     sid = data.get("session_id") or "default"
     try:
-        conn = sqlite3.connect("database.db", check_same_thread=False)
+        conn = get_db()
         cursor = conn.cursor()
         cursor.execute(
             "SELECT role, content FROM chat_history WHERE phone = ? AND session_id = ? ORDER BY id ASC",
@@ -1367,7 +1312,7 @@ def clear_history():
     phone = data.get("phone")
     sid = data.get("session_id") or "default"
     try:
-        conn = sqlite3.connect("database.db", check_same_thread=False)
+        conn = get_db()
         cursor = conn.cursor()
         cursor.execute("DELETE FROM chat_history WHERE phone = ? AND session_id = ?", (phone, sid))
         conn.commit()
@@ -1389,7 +1334,7 @@ def chat_api():
         imgs_base64 = [data.get("image")]
 
     try:
-        conn = sqlite3.connect("database.db", check_same_thread=False)
+        conn = get_db()
         cursor = conn.cursor()
         cursor.execute(
             "SELECT role, content FROM chat_history WHERE phone = ? AND session_id = ? ORDER BY id ASC",
@@ -1463,7 +1408,7 @@ def generate_image():
         image_url = f"https://image.pollinations.ai/prompt/{encoded_p}?width={width}&height={height}&nologo=true&seed={rand_seed}"
 
         if phone:
-            conn = sqlite3.connect("database.db", check_same_thread=False)
+            conn = get_db()
             cursor = conn.cursor()
             cursor.execute("UPDATE users SET image_count = image_count + 1 WHERE phone = ?", (phone,))
             conn.commit()
