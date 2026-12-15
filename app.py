@@ -1,4 +1,4 @@
-from flask import Flask, render_template_string, request, jsonify, redirect
+from flask import Flask, render_template_string, request, jsonify, redirect, make_response
 import sqlite3
 import datetime
 import os
@@ -782,9 +782,16 @@ header { padding: 11px 16px; border-bottom: 1px solid var(--border-color); displ
 </html>"""
 
 
+def no_cache_response(html_str):
+    resp = make_response(render_template_string(html_str))
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    resp.headers["Pragma"] = "no-cache"
+    return resp
+
+
 @app.route("/")
 def home():
-    return render_template_string(LOGIN_PAGE)
+    return no_cache_response(LOGIN_PAGE)
 
 
 @app.route("/do-login", methods=["POST"])
@@ -796,7 +803,7 @@ def do_login():
 
 @app.route("/app")
 def chat_page():
-    return render_template_string(APP_PAGE)
+    return no_cache_response(APP_PAGE)
 
 
 @app.route("/api/login", methods=["POST"])
