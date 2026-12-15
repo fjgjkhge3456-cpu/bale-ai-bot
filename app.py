@@ -365,9 +365,39 @@ HTML_TEMPLATE = """
             <p style="color: var(--text-muted); margin-bottom: 18px; font-size: 13.5px;">نام و شماره تلفن خود را وارد کنید</p>
             <input type="text" id="name-input" placeholder="نام و نام خانوادگی">
             <input type="text" id="phone-input" placeholder="شماره تلفن (مثلا 09123456789)">
-            <button type="button" id="login-submit-btn" onclick="doInstantLogin()">ورود به سامانه</button>
+            <button type="button" id="login-submit-btn">ورود به سامانه</button>
         </div>
     </div>
+
+    <script>
+        window.__arianLogin = function() {
+            var nEl = document.getElementById("name-input");
+            var pEl = document.getElementById("phone-input");
+            var name = (nEl && nEl.value ? nEl.value : "").trim() || "کاربر";
+            var phone = (pEl && pEl.value ? pEl.value : "").trim() || "09000000000";
+            window.currentUserName = name;
+            window.currentUserPhone = phone;
+            var dEl = document.getElementById("display-name");
+            if (dEl) dEl.innerText = name;
+            var lEl = document.getElementById("login-container");
+            var sEl = document.getElementById("sidebar");
+            var mEl = document.getElementById("main-app");
+            if (lEl) lEl.style.display = "none";
+            if (sEl) sEl.classList.remove("hidden");
+            if (mEl) mEl.classList.remove("hidden");
+            try {
+                fetch("/api/login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ name: name, phone: phone })
+                }).catch(function() {});
+            } catch (e) {}
+        };
+        document.addEventListener("DOMContentLoaded", function() {
+            var b = document.getElementById("login-submit-btn");
+            if (b) b.addEventListener("click", window.__arianLogin);
+        });
+    </script>
 
     <div id="camera-modal">
         <video id="camera-stream" autoplay playsinline></video>
@@ -503,53 +533,6 @@ HTML_TEMPLATE = """
             var idx = s.indexOf("کلید ");
             if (idx !== -1) s = s.slice(0, idx);
             return s.trim();
-        }
-
-        function doInstantLogin() {
-            var nameEl = document.getElementById("name-input");
-            var phoneEl = document.getElementById("phone-input");
-            var name = (nameEl && nameEl.value ? nameEl.value : "").trim() || "کاربر";
-            var phone = (phoneEl && phoneEl.value ? phoneEl.value : "").trim() || "09000000000";
-
-            currentUserName = name;
-            currentUserPhone = phone;
-
-            var disp = document.getElementById("display-name");
-            if (disp) disp.innerText = name;
-
-            var loginEl = document.getElementById("login-container");
-            var sideEl = document.getElementById("sidebar");
-            var mainEl = document.getElementById("main-app");
-            if (loginEl) loginEl.classList.add("hidden");
-            if (sideEl) sideEl.classList.remove("hidden");
-            if (mainEl) mainEl.classList.remove("hidden");
-
-            renderSessions([{ id: "default", title: "گفتگوی اول" }]);
-
-            try {
-                fetch("/api/login", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ name: name, phone: phone })
-                })
-                .then(function(r) { return r.json(); })
-                .then(function(d) {
-                    if (d) {
-                        var st = document.getElementById("stat-texts");
-                        var si = document.getElementById("stat-images");
-                        if (st) st.innerText = d.text_count || 0;
-                        if (si) si.innerText = d.image_count || 0;
-                    }
-                    loadSessions();
-                })
-                .catch(function() {});
-            } catch (e) {}
-        }
-
-        if ("serviceWorker" in navigator) {
-            navigator.serviceWorker.getRegistrations().then(function(regs) {
-                regs.forEach(function(reg) { reg.unregister(); });
-            }).catch(function() {});
         }
 
         function setStatus(msg) {
