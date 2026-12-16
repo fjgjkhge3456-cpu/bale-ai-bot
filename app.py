@@ -17,6 +17,7 @@ SUBSCRIPTION_PRICE = "400,000 تومان"
 CARD_NUMBER = "6037991241576150"
 RUBIKA_ID = "@Aryanyasin13911394"
 ADMIN_PIN = "1391"
+GOOGLE_VERIFICATION_META = '<meta name="google-site-verification" content="M-a5wGrn-_9OnJ9qESgr4VKnHcgN8ECNlWJ2uoXQm-8" />'
 
 
 def get_api_keys():
@@ -238,6 +239,7 @@ LOGIN_PAGE = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+__GOOGLE_META__
 <title>هوش مصنوعی آرین | چت هوشمند و تولید تصویر با هوش مصنوعی</title>
 <meta name="description" content="سامانه هوش مصنوعی آرین برای چت هوشمند فارسی، تحلیل تصویر، برنامه‌نویسی، ترجمه و تولید تصویر با هوش مصنوعی.">
 <meta name="keywords" content="هوش مصنوعی, هوش مصنوعی فارسی, چت هوش مصنوعی, تولید تصویر با هوش مصنوعی, هوش مصنوعی آرین">
@@ -547,6 +549,7 @@ APP_PAGE = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+__GOOGLE_META__
 <title>هوش مصنوعی آرین | چت هوشمند و استودیوی تصویر</title>
 <meta name="description" content="چت هوشمند فارسی، تحلیل چند تصویر، تایپ صوتی، تنظیم لحن و خلاقیت پاسخ و استودیوی تولید تصویر با هوش مصنوعی آرین.">
 <meta name="keywords" content="هوش مصنوعی, هوش مصنوعی فارسی, چت با هوش مصنوعی, تولید تصویر, استودیوی تصویر, هوش مصنوعی آرین">
@@ -1668,7 +1671,8 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 
 
 def no_cache_response(html_str):
-    resp = make_response(render_template_string(html_str))
+    rendered = render_template_string(html_str.replace("__GOOGLE_META__", GOOGLE_VERIFICATION_META))
+    resp = make_response(rendered)
     resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     resp.headers["Pragma"] = "no-cache"
     return resp
