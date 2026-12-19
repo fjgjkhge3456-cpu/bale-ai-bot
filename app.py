@@ -112,8 +112,11 @@ def today_str():
 
 
 def get_db():
-    conn = sqlite3.connect("database.db", timeout=10, check_same_thread=False)
+    conn = sqlite3.connect("database.db", timeout=30, check_same_thread=False)
     cursor = conn.cursor()
+    cursor.execute("PRAGMA journal_mode=WAL;")
+    cursor.execute("PRAGMA busy_timeout=30000;")
+    cursor.execute("PRAGMA synchronous=NORMAL;")
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS users (
             phone TEXT PRIMARY KEY,
