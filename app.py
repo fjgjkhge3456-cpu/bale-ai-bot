@@ -3,6 +3,7 @@ import sqlite3
 import datetime
 import os
 import random
+import time
 import urllib.parse
 import hmac
 import hashlib
@@ -21,7 +22,12 @@ RUBIKA_ID = "@Aryanyasin13911394"
 ADMIN_PIN = "1391"
 ADMIN_COOKIE_NAME = "arian_admin_auth"
 ADMIN_SECRET = os.environ.get("ADMIN_SECRET", "arian-secret-key-2026-change-me")
+GEMINI_IMAGE_MODEL = "gemini-3-pro-image"
 GOOGLE_VERIFICATION_META = '<meta name="google-site-verification" content="M-a5wGrn-_9OnJ9qESgr4VKnHcgN8ECNlWJ2uoXQm-8" />'
+
+ADMIN_FAILED_ATTEMPTS = {}
+ADMIN_LOCK_SECONDS = 300
+ADMIN_MAX_FAILS = 5
 
 
 def make_admin_token():
@@ -35,6 +41,11 @@ def is_admin_authenticated(req):
         return False
     expected = make_admin_token()
     return hmac.compare_digest(cookie_val, expected)
+
+
+def get_client_ip(req):
+    xff = (req.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+    return xff or (req.remote_addr or "unknown")
 
 
 def get_api_keys():
@@ -122,6 +133,58 @@ def get_gemini_model_and_chat(
             continue
 
     return None
+
+
+def _extract_images_from_response(response):
+    results = []
+    candidates = getattr(response, "candidates", None) or []
+    for cand in candidates:
+        content = getattr(cand, "content", None)
+        parts = getattr(content, "parts", None) or []
+        for part in parts:
+            inline_data = getattr(part, "inline_data", None)
+            if inline_data and getattr(inline_data, "data", None):
+                mime = getattr(inline_data, "mime_type", None) or "image/png"
+                raw = inline_data.data
+                if isinstance(raw, bytes):
+                    b64_str = base64.b64encode(raw).decode("ascii")
+                else:
+                    b64_str = str(raw)
+                results.append(f"data:{mime};base64,{b64_str}")
+    return results
+
+
+def generate_images_with_gemini(prompt_text, count=1):
+    global global_key_index
+    keys_list = get_api_keys()
+    total_keys = len(keys_list)
+    collected = []
+
+    for _ in range(count):
+        generated_one = None
+        for _ in range(total_keys):
+            current_index = global_key_index % total_keys
+            current_key = keys_list[current_index]
+            try:
+                if current_key:
+                    genai.configure(api_key=current_key)
+                else:
+                    genai.configure()
+
+                model = genai.GenerativeModel(GEMINI_IMAGE_MODEL)
+                response = model.generate_content(prompt_text)
+                imgs = _extract_images_from_response(response)
+                global_key_index = (global_key_index + 1) % total_keys
+                if imgs:
+                    generated_one = imgs[0]
+                    break
+            except Exception:
+                global_key_index = (global_key_index + 1) % total_keys
+                continue
+        if generated_one:
+            collected.append(generated_one)
+
+    return collected
 
 
 def today_str():
@@ -303,7 +366,7 @@ button:hover { filter: brightness(1.08); }
 <div class="features">
 <div class="feat">رایگان: ۵/روز</div>
 <div class="feat">اشتراک: ۱۰/روز</div>
-<div class="feat">تایپ صوتی</div>
+<div class="feat">gemini-3-pro-image</div>
 </div>
 <div class="note">با فعال‌سازی اشتراک ماهانه ۴۰۰,۰۰۰ تومان، وضعیت شما بلافاصله به «دارای اشتراک (۱۰/۱۰)» تغییر می‌کند.</div>
 </div>
@@ -379,13 +442,17 @@ ADMIN_PAGE = """<!DOCTYPE html>
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; font-family: Tahoma, sans-serif; }
 body { background: #070b14; color: #f8fafc; min-height: 100vh; padding: 20px; }
-.wrap { max-width: 1080px; margin: 0 auto; }
+.wrap { max-width: 1120px; margin: 0 auto; }
 .card { background: #131c30; border: 1px solid #23304a; border-radius: 18px; padding: 18px; margin-bottom: 16px; }
 h1 { font-size: 20px; margin-bottom: 5px; }
 h2 { font-size: 15.5px; margin-bottom: 12px; }
 p.sub { color: #94a3b8; font-size: 12.5px; }
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.kpi { background: #131c30; border: 1px solid #23304a; border-radius: 14px; padding: 14px; }
+.kpi span { color: #94a3b8; font-size: 12px; display: block; }
+.kpi strong { font-size: 20px; margin-top: 4px; display: block; color: #c7d2fe; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-input { padding: 10px 12px; background: #0b111e; border: 1px solid #23304a; border-radius: 10px; color: #f8fafc; font-size: 13px; outline: none; }
+input, select { padding: 10px 12px; background: #0b111e; border: 1px solid #23304a; border-radius: 10px; color: #f8fafc; font-size: 13px; outline: none; }
 button { padding: 9px 13px; border: none; border-radius: 10px; font-weight: bold; font-size: 12px; cursor: pointer; color: #fff; background: #6366f1; }
 button.green { background: #10b981; }
 button.red { background: #ef4444; }
@@ -417,6 +484,13 @@ th { color: #94a3b8; font-weight: bold; }
     </div>
   </div>
 
+  <div class="kpi-grid">
+    <div class="kpi"><span>کل کاربران</span><strong id="kpi-users">0</strong></div>
+    <div class="kpi"><span>کاربران دارای اشتراک</span><strong id="kpi-vip">0</strong></div>
+    <div class="kpi"><span>درخواست‌های در انتظار</span><strong id="kpi-pending">0</strong></div>
+    <div class="kpi"><span>کاربران مسدود</span><strong id="kpi-blocked">0</strong></div>
+  </div>
+
   <div class="card">
     <h2>ارتقا یا تغییر سریع وضعیت کاربر</h2>
     <div class="row">
@@ -430,7 +504,18 @@ th { color: #94a3b8; font-weight: bold; }
   </div>
 
   <div class="card">
-    <h2>لیست کاربران</h2>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px;">
+      <h2 style="margin:0;">لیست کاربران</h2>
+      <div class="row">
+        <input type="text" id="user-filter" placeholder="جستجو با شماره یا نام...">
+        <select id="user-status-filter">
+          <option value="all">همه وضعیت‌ها</option>
+          <option value="vip">دارای اشتراک</option>
+          <option value="free">طرح رایگان</option>
+          <option value="blocked">مسدود</option>
+        </select>
+      </div>
+    </div>
     <div style="overflow-x:auto;">
       <table>
         <thead>
@@ -472,6 +557,7 @@ th { color: #94a3b8; font-weight: bold; }
 
 <script>
 (function() {
+  var allUsers = [];
   function byId(id) { return document.getElementById(id); }
   function showAdminMsg(text, isErr) {
     var el = byId("admin-msg");
@@ -494,67 +580,87 @@ th { color: #94a3b8; font-weight: bold; }
     })
     .catch(function() { showAdminMsg("خطا در ارتباط با سرور", true); });
   }
+
+  function renderUsers() {
+    var q = String((byId("user-filter") || {}).value || "").trim().toLowerCase();
+    var st = String((byId("user-status-filter") || {}).value || "all");
+    var ut = byId("users-tbody");
+    ut.innerHTML = "";
+    allUsers.forEach(function(u) {
+      var matchQ = !q || String(u.phone).toLowerCase().indexOf(q) !== -1 || String(u.name).toLowerCase().indexOf(q) !== -1;
+      var matchSt = st === "all"
+        || (st === "blocked" && u.is_blocked)
+        || (st === "vip" && !u.is_blocked && u.is_vip)
+        || (st === "free" && !u.is_blocked && !u.is_vip);
+      if (!matchQ || !matchSt) return;
+
+      var tr = document.createElement("tr");
+      var lim = u.is_vip ? 10 : 5;
+      var rem = u.is_blocked ? 0 : Math.max(0, lim - u.daily_used);
+      var badge = u.is_blocked
+        ? '<span class="badge-blk">مسدود</span>'
+        : (u.is_vip ? '<span class="badge-vip">دارای اشتراک</span>' : '<span class="badge-free">طرح رایگان</span>');
+      tr.innerHTML =
+        '<td>' + u.phone + '</td><td>' + u.name + '</td><td>' + badge + '</td>' +
+        '<td>' + (u.vip_expires || "-") + '</td><td>' + rem + ' از ' + lim + '</td>' +
+        '<td>' + u.text_count + '</td><td><div class="act-group"></div></td>';
+      var grp = tr.querySelector(".act-group");
+
+      var bVip = document.createElement("button");
+      bVip.type = "button"; bVip.className = "green"; bVip.textContent = "اشتراک 30 روزه";
+      bVip.addEventListener("click", function() {
+        callAdmin("/api/admin/set_vip", { phone: u.phone, name: u.name, is_vip: 1, days: 30, reset_daily: 1 }, function(res) {
+          showAdminMsg(res.message, false); loadAll();
+        });
+      });
+      grp.appendChild(bVip);
+
+      if (u.is_vip) {
+        var bFree = document.createElement("button");
+        bFree.type = "button"; bFree.className = "gray"; bFree.textContent = "رایگان";
+        bFree.addEventListener("click", function() {
+          callAdmin("/api/admin/set_vip", { phone: u.phone, name: u.name, is_vip: 0, days: 0 }, function(res) {
+            showAdminMsg(res.message, false); loadAll();
+          });
+        });
+        grp.appendChild(bFree);
+      }
+
+      var bReset = document.createElement("button");
+      bReset.type = "button"; bReset.className = "amber"; bReset.textContent = "ریست امروز";
+      bReset.addEventListener("click", function() {
+        callAdmin("/api/admin/reset_daily", { phone: u.phone }, function(res) {
+          showAdminMsg(res.message, false); loadAll();
+        });
+      });
+      grp.appendChild(bReset);
+
+      var bBlk = document.createElement("button");
+      bBlk.type = "button"; bBlk.className = "red"; bBlk.textContent = u.is_blocked ? "رفع مسدودیت" : "مسدود";
+      bBlk.addEventListener("click", function() {
+        callAdmin("/api/admin/toggle_block", { phone: u.phone, block: u.is_blocked ? 0 : 1 }, function(res) {
+          showAdminMsg(res.message, false); loadAll();
+        });
+      });
+      grp.appendChild(bBlk);
+      ut.appendChild(tr);
+    });
+  }
+
   function loadAll() {
     callAdmin("/api/admin/dashboard", {}, function(d) {
       showAdminMsg("اطلاعات بروزرسانی شد", false);
-      var ut = byId("users-tbody");
-      ut.innerHTML = "";
-      (d.users || []).forEach(function(u) {
-        var tr = document.createElement("tr");
-        var lim = u.is_vip ? 10 : 5;
-        var rem = u.is_blocked ? 0 : Math.max(0, lim - u.daily_used);
-        var badge = u.is_blocked
-          ? '<span class="badge-blk">مسدود</span>'
-          : (u.is_vip ? '<span class="badge-vip">دارای اشتراک</span>' : '<span class="badge-free">طرح رایگان</span>');
-        tr.innerHTML =
-          '<td>' + u.phone + '</td><td>' + u.name + '</td><td>' + badge + '</td>' +
-          '<td>' + (u.vip_expires || "-") + '</td><td>' + rem + ' از ' + lim + '</td>' +
-          '<td>' + u.text_count + '</td><td><div class="act-group"></div></td>';
-        var grp = tr.querySelector(".act-group");
-
-        var bVip = document.createElement("button");
-        bVip.type = "button"; bVip.className = "green"; bVip.textContent = "اشتراک 30 روزه";
-        bVip.addEventListener("click", function() {
-          callAdmin("/api/admin/set_vip", { phone: u.phone, name: u.name, is_vip: 1, days: 30, reset_daily: 1 }, function(res) {
-            showAdminMsg(res.message, false); loadAll();
-          });
-        });
-        grp.appendChild(bVip);
-
-        if (u.is_vip) {
-          var bFree = document.createElement("button");
-          bFree.type = "button"; bFree.className = "gray"; bFree.textContent = "رایگان";
-          bFree.addEventListener("click", function() {
-            callAdmin("/api/admin/set_vip", { phone: u.phone, name: u.name, is_vip: 0, days: 0 }, function(res) {
-              showAdminMsg(res.message, false); loadAll();
-            });
-          });
-          grp.appendChild(bFree);
-        }
-
-        var bReset = document.createElement("button");
-        bReset.type = "button"; bReset.className = "amber"; bReset.textContent = "ریست امروز";
-        bReset.addEventListener("click", function() {
-          callAdmin("/api/admin/reset_daily", { phone: u.phone }, function(res) {
-            showAdminMsg(res.message, false); loadAll();
-          });
-        });
-        grp.appendChild(bReset);
-
-        var bBlk = document.createElement("button");
-        bBlk.type = "button"; bBlk.className = "red"; bBlk.textContent = u.is_blocked ? "رفع مسدودیت" : "مسدود";
-        bBlk.addEventListener("click", function() {
-          callAdmin("/api/admin/toggle_block", { phone: u.phone, block: u.is_blocked ? 0 : 1 }, function(res) {
-            showAdminMsg(res.message, false); loadAll();
-          });
-        });
-        grp.appendChild(bBlk);
-        ut.appendChild(tr);
-      });
+      allUsers = d.users || [];
+      var reqs = d.requests || [];
+      byId("kpi-users").textContent = String(allUsers.length);
+      byId("kpi-vip").textContent = String(allUsers.filter(function(x){return x.is_vip && !x.is_blocked;}).length);
+      byId("kpi-blocked").textContent = String(allUsers.filter(function(x){return x.is_blocked;}).length);
+      byId("kpi-pending").textContent = String(reqs.filter(function(x){return x.status === "pending";}).length);
+      renderUsers();
 
       var rt = byId("reqs-tbody");
       rt.innerHTML = "";
-      (d.requests || []).forEach(function(req) {
+      reqs.forEach(function(req) {
         var tr = document.createElement("tr");
         tr.innerHTML =
           '<td>' + req.id + '</td><td>' + req.phone + '</td><td>' + req.name + '</td>' +
@@ -581,6 +687,8 @@ th { color: #94a3b8; font-weight: bold; }
     });
   }
 
+  byId("user-filter").addEventListener("input", renderUsers);
+  byId("user-status-filter").addEventListener("change", renderUsers);
   byId("btn-load").addEventListener("click", loadAll);
   byId("btn-lock").addEventListener("click", function() {
     fetch("/admin1/logout", { method: "POST" }).then(function() { window.location.href = "/admin1"; });
@@ -704,6 +812,10 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 .msg { padding: 12px 15px; border-radius: 16px; line-height: 1.75; font-size: 14px; word-wrap: break-word; }
 .user-msg { background: linear-gradient(135deg, #6366f1, #4f46e5); color: white; }
 .bot-msg { background: var(--bot-bubble); color: var(--text-main); border: 1px solid var(--border-color); }
+.code-block-wrap { background: #090e1a; border: 1px solid #25334d; border-radius: 12px; margin: 8px 0; overflow: hidden; direction: ltr; text-align: left; }
+.code-block-head { display: flex; justify-content: space-between; align-items: center; background: #121b2e; padding: 5px 10px; font-size: 11.5px; color: #94a3b8; }
+.code-copy-btn { background: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 6px; padding: 2px 8px; font-size: 11px; cursor: pointer; }
+.code-block-wrap pre { padding: 10px 12px; overflow-x: auto; font-size: 12.5px; color: #e2e8f0; font-family: Consolas, monospace; }
 .msg-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .msg-actions button { background: transparent; border: none; color: var(--text-muted); font-size: 11.5px; cursor: pointer; padding: 3px 7px; border-radius: 6px; }
 .msg-actions button:hover { color: var(--text-main); background: var(--accent-soft); }
@@ -894,7 +1006,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 <div id="image-tab" class="content-area">
 <div class="image-studio">
 <div class="studio-card">
-<h2 style="margin-bottom:6px;font-size:19px;text-align:center;">استودیوی تولید تصویر پیشرفته</h2>
+<h2 style="margin-bottom:6px;font-size:19px;text-align:center;">استودیوی تولید تصویر (gemini-3-pro-image)</h2>
 <p style="color:var(--text-muted);margin-bottom:13px;font-size:13px;text-align:center;">ایده را بنویسید، سبک، افکت، ابعاد و تعداد خروجی را تنظیم کنید:</p>
 <div class="prompt-row">
 <input type="text" id="img-prompt" placeholder="مثلاً: یک فضانورد ایرانی روی مریخ در غروب آفتاب...">
@@ -990,6 +1102,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
   var NL = String.fromCharCode(10);
   var CARD_NO = "6037991241576150";
   var RUBIKA_HANDLE = "@Aryanyasin13911394";
+  var PREF_KEY = "arian_prefs_v1";
 
   var params = new URLSearchParams(window.location.search);
   var userName = params.get("name") || "کاربر";
@@ -1039,6 +1152,60 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function savePrefs() {
+    try {
+      localStorage.setItem(PREF_KEY, JSON.stringify({
+        lang: byId("resp-lang").value,
+        mode: byId("ai-mode").value,
+        temp: byId("temp-range").value,
+        tokens: byId("tokens-range").value,
+        customPrompt: byId("custom-sys-prompt").value,
+        compact: document.body.classList.contains("compact"),
+        light: document.body.classList.contains("light-theme")
+      }));
+    } catch (e) {}
+  }
+
+  function loadPrefs() {
+    try {
+      var raw = localStorage.getItem(PREF_KEY);
+      if (!raw) return;
+      var p = JSON.parse(raw);
+      if (p.lang) byId("resp-lang").value = p.lang;
+      if (p.mode) byId("ai-mode").value = p.mode;
+      if (p.temp) { byId("temp-range").value = p.temp; byId("temp-val").textContent = p.temp; }
+      if (p.tokens) { byId("tokens-range").value = p.tokens; byId("tokens-val").textContent = p.tokens; }
+      if (p.customPrompt) byId("custom-sys-prompt").value = p.customPrompt;
+      if (p.compact) document.body.classList.add("compact");
+      if (p.light) { document.body.classList.add("light-theme"); byId("theme-icon").textContent = "🌙"; }
+    } catch (e) {}
+  }
+
+  function formatBotHtml(rawText) {
+    var txt = String(rawText || "");
+    var parts = txt.split("```");
+    var out = "";
+    for (var i = 0; i < parts.length; i++) {
+      if (i % 2 === 0) {
+        out += escapeHtml(parts[i]).split(NL).join("<br>");
+      } else {
+        var block = parts[i];
+        var firstNl = block.indexOf(NL);
+        var lang = "code";
+        var codeBody = block;
+        if (firstNl !== -1) {
+          lang = block.slice(0, firstNl).trim() || "code";
+          codeBody = block.slice(firstNl + 1);
+        }
+        out += '<div class="code-block-wrap"><div class="code-block-head"><span>' + escapeHtml(lang) +
+          '</span><button type="button" class="code-copy-btn" data-code="' +
+          encodeURIComponent(codeBody) + '">کپی کد</button></div><pre>' +
+          escapeHtml(codeBody) + '</pre></div>';
+      }
+    }
+    return out;
   }
 
   function updateQuotaUI(info) {
@@ -1164,7 +1331,14 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
   function addBotMsg(box, txt) {
     var w = document.createElement("div"); w.className = "msg-wrapper bot";
     var m = document.createElement("div"); m.className = "msg bot-msg";
-    m.innerHTML = String(txt || "").split(NL).join("<br>");
+    m.innerHTML = formatBotHtml(txt);
+    m.querySelectorAll(".code-copy-btn").forEach(function(btn) {
+      btn.addEventListener("click", function() {
+        var code = decodeURIComponent(btn.getAttribute("data-code") || "");
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).catch(function(){});
+        showToast("کد کپی شد");
+      });
+    });
     lastReplyPlain = String(m.innerText || "").split("کلید ")[0].trim();
     var act = document.createElement("div"); act.className = "msg-actions";
     var cp = document.createElement("button"); cp.type = "button"; cp.textContent = "کپی";
@@ -1290,7 +1464,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
   onClick("header-plan-chip", function() { openTab("sub"); });
   onClick("btn-go-sub", function() { openTab("sub"); });
   onClick("btn-refresh-quota", function() { pollQuota(true); });
-  onClick("btn-compact", function() { document.body.classList.toggle("compact"); showToast("حالت نمایش تغییر کرد"); });
+  onClick("btn-compact", function() { document.body.classList.toggle("compact"); savePrefs(); showToast("حالت نمایش تغییر کرد"); });
   onClick("btn-copy-card", function() { if (navigator.clipboard) navigator.clipboard.writeText(CARD_NO).catch(function(){}); showToast("شماره کارت کپی شد"); });
   onClick("btn-copy-rubika", function() { if (navigator.clipboard) navigator.clipboard.writeText(RUBIKA_HANDLE).catch(function(){}); showToast("آیدی روبیکا کپی شد"); });
   onClick("btn-submit-sub", function() {
@@ -1345,7 +1519,11 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
   onClick("btn-logout", function() { window.location.href = "/"; });
   onClick("btn-regen", function() { if (lastUserPrompt) sendChat(lastUserPrompt); });
   onClick("btn-share", function() { if (navigator.clipboard) navigator.clipboard.writeText(lastReplyPlain || location.href).catch(function(){}); showToast("کپی شد"); });
-  onClick("btn-theme", function() { document.body.classList.toggle("light-theme"); });
+  onClick("btn-theme", function() {
+    document.body.classList.toggle("light-theme");
+    byId("theme-icon").textContent = document.body.classList.contains("light-theme") ? "🌙" : "☀️";
+    savePrefs();
+  });
   onClick("btn-unpin", function() { byId("pinned-bar").classList.add("hidden"); });
   onClick("btn-stop-speech", function() { if ("speechSynthesis" in window) speechSynthesis.cancel(); });
   onClick("btn-clear-draft", function() { byId("user-msg").value = ""; growBox(byId("user-msg")); });
@@ -1396,12 +1574,14 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
     var flt = String((byId("img-filter") || {}).value || "").trim();
     var cnt = parseInt((byId("img-count") || {}).value || "1", 10) || 1;
     var res = byId("image-result");
-    res.innerHTML = "<p style='color:var(--text-muted);grid-column:1/-1;'>در حال ساخت تصویر...</p>";
+    var startedAt = Date.now();
+    res.innerHTML = "<p style='color:var(--text-muted);grid-column:1/-1;'>در حال ساخت تصویر با gemini-3-pro-image...</p>";
     fetch("/api/image", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ prompt: pr, negative_prompt: neg, style: imgStyle + (flt ? ", " + flt : ""), width: imgW, height: imgH, count: cnt, phone: userPhone })
     }).then(function(r) { return r.json(); }).then(function(d) {
       if (d && d.status === "success" && d.images) {
+        var secs = ((Date.now() - startedAt) / 1000).toFixed(1);
         res.innerHTML = "";
         d.images.forEach(function(url, idx) {
           var card = document.createElement("div"); card.className = "img-card-item";
@@ -1411,7 +1591,13 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
           th.addEventListener("click", function() { res.innerHTML = '<div class="img-card-item" style="grid-column:1/-1;"><img src="' + url + '"></div>'; });
           byId("image-gallery").prepend(th);
         });
+        byId("stat-images").textContent = String(parseInt(byId("stat-images").textContent || "0", 10) + d.images.length);
+        showToast("آماده شد در " + secs + "s (" + (d.engine || "gemini-3-pro-image") + ")");
+      } else {
+        res.innerHTML = "<p style='color:#f87171;grid-column:1/-1;'>خطا: " + escapeHtml((d && d.message) || "نامشخص") + "</p>";
       }
+    }).catch(function() {
+      res.innerHTML = "<p style='color:#f87171;grid-column:1/-1;'>خطا در ارتباط با سرور.</p>";
     });
   });
 
@@ -1430,8 +1616,11 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
       p.classList.add("active"); imgW = parseInt(p.getAttribute("data-w"), 10) || 1024; imgH = parseInt(p.getAttribute("data-h"), 10) || 1024;
     });
   });
-  byId("temp-range").addEventListener("input", function() { byId("temp-val").textContent = this.value; });
-  byId("tokens-range").addEventListener("input", function() { byId("tokens-val").textContent = this.value; });
+  byId("temp-range").addEventListener("input", function() { byId("temp-val").textContent = this.value; savePrefs(); });
+  byId("tokens-range").addEventListener("input", function() { byId("tokens-val").textContent = this.value; savePrefs(); });
+  byId("resp-lang").addEventListener("change", savePrefs);
+  byId("ai-mode").addEventListener("change", savePrefs);
+  byId("custom-sys-prompt").addEventListener("input", savePrefs);
   byId("chat-search").addEventListener("input", function() {
     var s = String(this.value || "").trim().toLowerCase();
     document.querySelectorAll("#chat-box .msg-wrapper").forEach(function(w) {
@@ -1453,6 +1642,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
     this.value = "";
   });
 
+  loadPrefs();
   byId("display-name").textContent = userName;
   renderSessionList([{ id: "default", title: "گفتگوی اول" }]);
   fetch("/api/login", {
@@ -1505,7 +1695,7 @@ def sitemap_xml():
     base_url = request.host_url.rstrip("/")
     today = today_str()
     xml = f"""<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="[http://www.sitemaps.org/schemas/sitemap/0.9](http://www.sitemaps.org/schemas/sitemap/0.9)">
   <url><loc>{base_url}/</loc><lastmod>{today}</lastmod><priority>1.0</priority></url>
   <url><loc>{base_url}/app</loc><lastmod>{today}</lastmod><priority>0.8</priority></url>
 </urlset>"""
@@ -1533,10 +1723,23 @@ def admin1_page():
 
 @app.route("/admin1/auth", methods=["POST"])
 def admin1_auth():
+    ip = get_client_ip(request)
+    now = time.time()
+    rec = ADMIN_FAILED_ATTEMPTS.get(ip)
+    if rec and rec.get("locked_until", 0) > now:
+        rem = int(rec["locked_until"] - now)
+        return jsonify({"status": "error", "message": f"تلاش زیاد است. {rem} ثانیه دیگر تلاش کنید."}), 429
+
     data = request.json or {}
     pin = str(data.get("pin") or "").strip()
     if pin != ADMIN_PIN:
-        return jsonify({"status": "error", "message": "رمز عبور نادرست است."}), 401
+        fails = (rec.get("fails", 0) if rec else 0) + 1
+        locked_until = now + ADMIN_LOCK_SECONDS if fails >= ADMIN_MAX_FAILS else 0
+        ADMIN_FAILED_ATTEMPTS[ip] = {"fails": fails, "locked_until": locked_until}
+        msg = "رمز عبور نادرست است." if not locked_until else "به دلیل تلاش‌های زیاد، پنل موقتاً قفل شد."
+        return jsonify({"status": "error", "message": msg}), 401
+
+    ADMIN_FAILED_ATTEMPTS.pop(ip, None)
     resp = make_response(jsonify({"status": "success"}))
     resp.set_cookie(
         ADMIN_COOKIE_NAME,
@@ -1911,15 +2114,22 @@ def generate_image():
         base_p = f"{(reply.split('<small')[0] if reply else prompt).strip()}, {style}"
         if neg_prompt:
             base_p += f", avoid {neg_prompt}"
-        image_urls = [
-            f"https://image.pollinations.ai/prompt/{urllib.parse.quote(base_p)}?width={width}&height={height}&nologo=true&seed={random.randint(1, 999999)}"
-            for _ in range(count)
-        ]
+
+        image_urls = generate_images_with_gemini(base_p, count=count)
+        engine_used = GEMINI_IMAGE_MODEL
+
+        if not image_urls:
+            image_urls = [
+                f"[https://image.pollinations.ai/prompt/](https://image.pollinations.ai/prompt/){urllib.parse.quote(base_p)}?width={width}&height={height}&nologo=true&seed={random.randint(1, 999999)}"
+                for _ in range(count)
+            ]
+            engine_used = "fallback-pollinations"
+
         if phone:
             conn = get_db(); cursor = conn.cursor()
             cursor.execute("UPDATE users SET image_count = image_count + ? WHERE phone = ?", (len(image_urls), phone))
             conn.commit(); conn.close()
-        return jsonify({"status": "success", "image_url": image_urls[0], "images": image_urls})
+        return jsonify({"status": "success", "engine": engine_used, "image_url": image_urls[0], "images": image_urls})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
 
