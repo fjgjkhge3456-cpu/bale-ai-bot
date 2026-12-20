@@ -24,9 +24,11 @@ RUBIKA_ID = "@Aryanyasin13911394"
 ADMIN_PIN = "1391"
 ADMIN_COOKIE_NAME = "arian_admin_auth"
 ADMIN_SECRET = os.environ.get("ADMIN_SECRET", "arian-secret-key-2026-change-me")
-GEMINI_IMAGE_MODEL = (os.environ.get("GEMINI_IMAGE_MODEL") or "gemini-3-pro-image").strip()
+
+GEMINI_IMAGE_MODEL = (os.environ.get("GEMINI_IMAGE_MODEL") or "gemini-nano-banana-3").strip()
 GEMINI_IMAGE_CANDIDATES = [
     GEMINI_IMAGE_MODEL,
+    "gemini-nano-banana-3",
     "gemini-3-pro-image-preview",
     "gemini-2.5-flash-image",
     "gemini-2.0-flash-exp-image-generation",
@@ -183,7 +185,7 @@ def _generate_image_gemini_rest(api_key, model_name, prompt_text, aspect_ratio="
         return None, "کلید API تصویری تنظیم نشده است."
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(model_name)}:generateContent?key={urllib.parse.quote(api_key)}"
     image_cfg = {"aspectRatio": aspect_ratio}
-    if "gemini-3" in model_name and image_size in ("1K", "2K"):
+    if ("gemini-3" in model_name or "nano-banana" in model_name) and image_size in ("1K", "2K"):
         image_cfg["imageSize"] = image_size
     payload = {
         "contents": [{"parts": [{"text": prompt_text}]}],
@@ -1138,7 +1140,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 <div id="image-tab" class="content-area">
 <div class="image-studio">
 <div class="studio-card">
-<h2 style="margin-bottom:6px;font-size:19px;text-align:center;">استودیوی تولید تصویر Gemini</h2>
+<h2 style="margin-bottom:6px;font-size:19px;text-align:center;">استودیوی تولید تصویر Gemini (gemini-nano-banana-3)</h2>
 <p style="color:var(--text-muted);margin-bottom:13px;font-size:13px;text-align:center;">تولید مستقیم با کلید و مدل Gemini بدون Pollinations</p>
 <div class="prompt-row">
 <input type="text" id="img-prompt" placeholder="مثلاً: یک فضانورد ایرانی روی مریخ در غروب آفتاب...">
