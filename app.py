@@ -2,9 +2,11 @@ from flask import Flask, render_template_string, request, jsonify, redirect, mak
 import sqlite3
 import datetime
 import os
-import random
 import time
 import urllib.parse
+import urllib.request
+import urllib.error
+import json
 import hmac
 import hashlib
 import google.generativeai as genai
@@ -22,7 +24,16 @@ RUBIKA_ID = "@Aryanyasin13911394"
 ADMIN_PIN = "1391"
 ADMIN_COOKIE_NAME = "arian_admin_auth"
 ADMIN_SECRET = os.environ.get("ADMIN_SECRET", "arian-secret-key-2026-change-me")
-GEMINI_IMAGE_MODEL = "gemini-3-pro-image"
+GEMINI_IMAGE_MODEL = (os.environ.get("GEMINI_IMAGE_MODEL") or "gemini-3-pro-image").strip()
+GEMINI_IMAGE_CANDIDATES = [
+    GEMINI_IMAGE_MODEL,
+    "gemini-3-pro-image-preview",
+    "gemini-2.5-flash-image",
+    "gemini-2.0-flash-exp-image-generation",
+]
+IMAGEN_CANDIDATES = [
+    "imagen-3.0-generate-002",
+]
 GOOGLE_VERIFICATION_META = '<meta name="google-site-verification" content="M-a5wGrn-_9OnJ9qESgr4VKnHcgN8ECNlWJ2uoXQm-8" />'
 
 ADMIN_FAILED_ATTEMPTS = {}
@@ -48,15 +59,28 @@ def get_client_ip(req):
     return xff or (req.remote_addr or "unknown")
 
 
+def _parse_keys(raw_val):
+    if not raw_val:
+        return []
+    return [k.strip() for k in str(raw_val).replace("\n", ",").split(",") if k.strip()]
+
+
 def get_api_keys():
-    env_keys = os.environ.get("GEMINI_API_KEY", "")
-    keys = [k.strip() for k in env_keys.replace("\n", ",").split(",") if k.strip()]
-    if not keys:
-        keys = [""]
-    return keys
+    keys = _parse_keys(os.environ.get("GEMINI_API_KEY", ""))
+    return keys or [""]
+
+
+def get_image_api_keys():
+    img_keys = []
+    for env_name in ("GEMINI_IMAGE_API_KEY", "GEMINI_IMAGE_KEY", "GEMINI_API_KEY"):
+        for k in _parse_keys(os.environ.get(env_name, "")):
+            if k not in img_keys:
+                img_keys.append(k)
+    return img_keys or [""]
 
 
 global_key_index = 0
+global_img_key_index = 0
 
 SYSTEM_MODES = {
     "general": "تو یک دستیار هوش مصنوعی فارسی‌زبان، دقیق، خوش‌برخورد و حرفه‌ای هستی. پاسخ‌ها را شفاف، منظم و کاربردی بنویس.",
@@ -135,7 +159,7 @@ def get_gemini_model_and_chat(
     return None
 
 
-def _extract_images_from_response(response):
+def _extract_images_from_sdk_response(response):
     results = []
     candidates = getattr(response, "candidates", None) or []
     for cand in candidates:
@@ -154,37 +178,140 @@ def _extract_images_from_response(response):
     return results
 
 
-def generate_images_with_gemini(prompt_text, count=1):
-    global global_key_index
-    keys_list = get_api_keys()
+def _generate_image_gemini_rest(api_key, model_name, prompt_text, aspect_ratio="1:1", image_size="1K"):
+    if not api_key:
+        return None, "کلید API تصویری تنظیم نشده است."
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(model_name)}:generateContent?key={urllib.parse.quote(api_key)}"
+    image_cfg = {"aspectRatio": aspect_ratio}
+    if "gemini-3" in model_name and image_size in ("1K", "2K"):
+        image_cfg["imageSize"] = image_size
+    payload = {
+        "contents": [{"parts": [{"text": prompt_text}]}],
+        "generationConfig": {
+            "responseModalities": ["IMAGE"],
+            "imageConfig": image_cfg,
+        },
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=95) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        for cand in data.get("candidates") or []:
+            for part in (cand.get("content") or {}).get("parts") or []:
+                inline = part.get("inlineData") or part.get("inline_data")
+                if inline and inline.get("data"):
+                    mime = inline.get("mimeType") or inline.get("mime_type") or "image/png"
+                    return f"data:{mime};base64,{inline['data']}", ""
+        return None, f"{model_name}: تصویر برنگشت"
+    except urllib.error.HTTPError as e:
+        try:
+            body = e.read().decode("utf-8", errors="ignore")
+        except Exception:
+            body = str(e)
+        return None, f"{model_name} ({e.code}): {body[:160]}"
+    except Exception as e:
+        return None, f"{model_name}: {str(e)[:160]}"
+
+
+def _generate_image_imagen_rest(api_key, model_name, prompt_text, aspect_ratio="1:1"):
+    if not api_key:
+        return None, "کلید API تنظیم نشده است."
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(model_name)}:predict?key={urllib.parse.quote(api_key)}"
+    payload = {
+        "instances": [{"prompt": prompt_text}],
+        "parameters": {"sampleCount": 1, "aspectRatio": aspect_ratio},
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=95) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        preds = data.get("predictions") or []
+        if preds and preds[0].get("bytesBase64Encoded"):
+            mime = preds[0].get("mimeType") or "image/png"
+            return f"data:{mime};base64,{preds[0]['bytesBase64Encoded']}", ""
+        return None, f"{model_name}: خروجی خالی"
+    except urllib.error.HTTPError as e:
+        return None, f"{model_name} ({e.code})"
+    except Exception as e:
+        return None, f"{model_name}: {str(e)[:120]}"
+
+
+def generate_images_with_gemini(prompt_text, count=1, aspect_ratio="1:1", image_size="1K"):
+    global global_img_key_index
+    keys_list = get_image_api_keys()
     total_keys = len(keys_list)
     collected = []
+    errors = []
+    used_engine = GEMINI_IMAGE_MODEL
+
+    models_to_try = []
+    for m in GEMINI_IMAGE_CANDIDATES:
+        if m and m not in models_to_try:
+            models_to_try.append(m)
 
     for _ in range(count):
         generated_one = None
-        for _ in range(total_keys):
-            current_index = global_key_index % total_keys
-            current_key = keys_list[current_index]
-            try:
-                if current_key:
-                    genai.configure(api_key=current_key)
-                else:
-                    genai.configure()
+        for model_name in models_to_try:
+            for _ in range(total_keys):
+                idx = global_img_key_index % total_keys
+                key = keys_list[idx]
+                global_img_key_index = (global_img_key_index + 1) % total_keys
 
-                model = genai.GenerativeModel(GEMINI_IMAGE_MODEL)
-                response = model.generate_content(prompt_text)
-                imgs = _extract_images_from_response(response)
-                global_key_index = (global_key_index + 1) % total_keys
-                if imgs:
-                    generated_one = imgs[0]
+                img_data, err = _generate_image_gemini_rest(key, model_name, prompt_text, aspect_ratio, image_size)
+                if img_data:
+                    generated_one = img_data
+                    used_engine = f"{model_name} (key #{idx + 1})"
                     break
-            except Exception:
-                global_key_index = (global_key_index + 1) % total_keys
-                continue
+                if err:
+                    errors.append(err)
+
+                try:
+                    if key:
+                        genai.configure(api_key=key)
+                    else:
+                        genai.configure()
+                    resp = genai.GenerativeModel(model_name).generate_content(prompt_text)
+                    imgs = _extract_images_from_sdk_response(resp)
+                    if imgs:
+                        generated_one = imgs[0]
+                        used_engine = f"{model_name} sdk (key #{idx + 1})"
+                        break
+                except Exception as e:
+                    errors.append(f"{model_name} sdk: {str(e)[:120]}")
+            if generated_one:
+                break
+
+        if not generated_one:
+            for im_model in IMAGEN_CANDIDATES:
+                for _ in range(total_keys):
+                    idx = global_img_key_index % total_keys
+                    key = keys_list[idx]
+                    global_img_key_index = (global_img_key_index + 1) % total_keys
+                    img_data, err = _generate_image_imagen_rest(key, im_model, prompt_text, aspect_ratio)
+                    if img_data:
+                        generated_one = img_data
+                        used_engine = f"{im_model} (key #{idx + 1})"
+                        break
+                    if err:
+                        errors.append(err)
+                if generated_one:
+                    break
+
         if generated_one:
             collected.append(generated_one)
 
-    return collected
+    err_summary = " | ".join(dict.fromkeys(errors))[:400] if not collected else ""
+    return collected, used_engine, err_summary
 
 
 def today_str():
@@ -355,9 +482,9 @@ button:hover { filter: brightness(1.08); }
 </head>
 <body>
 <div class="box">
-<div class="pill">نسخه پرو • چت، تحلیل عکس و تصویر</div>
+<div class="pill">نسخه پرو • چت، تحلیل عکس و تصویر Gemini</div>
 <h1>هوش مصنوعی آرین</h1>
-<p>دستیار هوشمند فارسی با قابلیت مقایسه چند تصویر، کدنویسی، تنظیم خلاقیت و استودیوی ساخت تصویر</p>
+<p>دستیار هوشمند فارسی با قابلیت مقایسه چند تصویر، کدنویسی، تنظیم خلاقیت و استودیوی ساخت تصویر Gemini</p>
 <form action="/do-login" method="POST">
 <input type="text" name="name" placeholder="نام و نام خانوادگی" required>
 <input type="text" name="phone" placeholder="شماره تلفن (مثلا 09123456789)" required>
@@ -366,7 +493,7 @@ button:hover { filter: brightness(1.08); }
 <div class="features">
 <div class="feat">رایگان: ۵/روز</div>
 <div class="feat">اشتراک: ۱۰/روز</div>
-<div class="feat">gemini-3-pro-image</div>
+<div class="feat">Gemini Image</div>
 </div>
 <div class="note">با فعال‌سازی اشتراک ماهانه ۴۰۰,۰۰۰ تومان، وضعیت شما بلافاصله به «دارای اشتراک (۱۰/۱۰)» تغییر می‌کند.</div>
 </div>
@@ -836,7 +963,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 #camera-modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 2000; justify-content: center; align-items: center; flex-direction: column; padding: 16px; }
 #camera-modal video { width: 100%; max-width: 500px; border-radius: 16px; }
 .camera-actions { margin-top: 16px; display: flex; gap: 12px; }
-.image-studio, .sub-studio { text-align: center; max-width: 840px; margin: 14px auto; width: 100%; padding: 0 16px; overflow-y: auto; }
+.image-studio, .sub-studio { text-align: center; max-width: 860px; margin: 14px auto; width: 100%; padding: 0 16px; overflow-y: auto; }
 .studio-card { background: var(--sidebar-bg); border: 1px solid var(--border-color); border-radius: 18px; padding: 20px; text-align: right; }
 .prompt-row { display: flex; gap: 8px; margin-bottom: 10px; }
 .studio-card input[type="text"] { width: 100%; padding: 11px 13px; background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 12px; color: var(--text-main); outline: none; font-size: 13.5px; margin-bottom: 10px; }
@@ -847,7 +974,10 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 .style-pill.active { background: var(--accent-color); color: white; border-color: var(--accent-color); }
 .studio-options-row { display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; margin-bottom: 12px; font-size: 12.5px; color: var(--text-muted); }
 .studio-options-row select { background: var(--input-bg); color: var(--text-main); border: 1px solid var(--border-color); padding: 6px 10px; border-radius: 10px; outline: none; }
-.studio-btn { width: 100%; padding: 12px; background: linear-gradient(135deg, #6366f1, #4f46e5); color: white; border: none; border-radius: 12px; font-weight: bold; font-size: 14.5px; cursor: pointer; }
+.studio-btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.studio-btn { flex: 1; min-width: 220px; padding: 12px; background: linear-gradient(135deg, #6366f1, #4f46e5); color: white; border: none; border-radius: 12px; font-weight: bold; font-size: 14.5px; cursor: pointer; }
+.diag-btn { padding: 12px 16px; background: var(--input-bg); color: #c7d2fe; border: 1px solid var(--border-color); border-radius: 12px; font-weight: bold; font-size: 13px; cursor: pointer; }
+.diag-box { margin-top: 10px; background: #0b111f; border: 1px solid var(--border-color); border-radius: 12px; padding: 10px 12px; font-size: 12px; color: #cbd5e1; direction: ltr; text-align: left; white-space: pre-wrap; display: none; }
 .sub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 14px 0; }
 .sub-box { background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 14px; padding: 14px; }
 .sub-box.vip-box { border-color: #10b981; }
@@ -857,7 +987,9 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 #image-result { margin-top: 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 .img-card-item { background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 14px; padding: 8px; }
 .img-card-item img { width: 100%; border-radius: 10px; display: block; }
-.download-img-btn { display: inline-block; margin-top: 8px; padding: 6px 12px; background: #10b981; color: white; text-decoration: none; border-radius: 8px; font-size: 12px; font-weight: bold; }
+.img-card-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.download-img-btn { display: inline-block; padding: 6px 12px; background: #10b981; color: white; text-decoration: none; border-radius: 8px; font-size: 12px; font-weight: bold; border: none; cursor: pointer; }
+.send-to-chat-btn { display: inline-block; padding: 6px 12px; background: #6366f1; color: white; border-radius: 8px; font-size: 12px; font-weight: bold; border: none; cursor: pointer; }
 .gallery-header { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; font-size: 12.5px; color: var(--text-muted); }
 .gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 9px; margin-top: 10px; }
 .gallery-grid img { width: 100%; height: 110px; object-fit: cover; border-radius: 10px; cursor: pointer; border: 1px solid var(--border-color); }
@@ -1006,8 +1138,8 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 <div id="image-tab" class="content-area">
 <div class="image-studio">
 <div class="studio-card">
-<h2 style="margin-bottom:6px;font-size:19px;text-align:center;">استودیوی تولید تصویر (gemini-3-pro-image)</h2>
-<p style="color:var(--text-muted);margin-bottom:13px;font-size:13px;text-align:center;">ایده را بنویسید، سبک، افکت، ابعاد و تعداد خروجی را تنظیم کنید:</p>
+<h2 style="margin-bottom:6px;font-size:19px;text-align:center;">استودیوی تولید تصویر Gemini</h2>
+<p style="color:var(--text-muted);margin-bottom:13px;font-size:13px;text-align:center;">تولید مستقیم با کلید و مدل Gemini بدون Pollinations</p>
 <div class="prompt-row">
 <input type="text" id="img-prompt" placeholder="مثلاً: یک فضانورد ایرانی روی مریخ در غروب آفتاب...">
 <button type="button" class="secondary-pill-btn" id="btn-random-prompt">ایده تصادفی</button>
@@ -1022,10 +1154,10 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 <button type="button" class="style-pill" data-style="minimalist vector logo design, clean lines, modern">لوگو و مینیمال</button>
 </div>
 <div class="style-pills" id="ratio-pills">
-<button type="button" class="style-pill active" data-w="1024" data-h="1024">مربعی (1:1)</button>
-<button type="button" class="style-pill" data-w="768" data-h="1280">عمودی (9:16)</button>
-<button type="button" class="style-pill" data-w="1280" data-h="768">افقی (16:9)</button>
-<button type="button" class="style-pill" data-w="1024" data-h="768">استاندارد (4:3)</button>
+<button type="button" class="style-pill active" data-ratio="1:1">مربعی (1:1)</button>
+<button type="button" class="style-pill" data-ratio="9:16">عمودی (9:16)</button>
+<button type="button" class="style-pill" data-ratio="16:9">افقی (16:9)</button>
+<button type="button" class="style-pill" data-ratio="4:3">استاندارد (4:3)</button>
 </div>
 <div class="studio-options-row">
 <label for="img-filter">افکت تصویر:</label>
@@ -1036,14 +1168,22 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 <option value="clean studio background, minimal composition">مینیمال و تمیز</option>
 <option value="sharp focus, high contrast, rich textures">جزئیات بالا</option>
 </select>
-<label for="img-count">تعداد تصویر:</label>
+<label for="img-size">کیفیت:</label>
+<select id="img-size">
+<option value="1K" selected>1K استاندارد</option>
+<option value="2K">2K باکیفیت</option>
+</select>
+<label for="img-count">تعداد:</label>
 <select id="img-count">
 <option value="1" selected>1 تصویر</option>
 <option value="2">2 تصویر</option>
-<option value="4">4 تصویر</option>
 </select>
 </div>
-<button type="button" class="studio-btn" id="btn-make-image">ساخت و رندر تصویر</button>
+<div class="studio-btn-row">
+<button type="button" class="studio-btn" id="btn-make-image">ساخت و رندر تصویر با Gemini</button>
+<button type="button" class="diag-btn" id="btn-diag-image">عیب‌یابی Gemini</button>
+</div>
+<div id="diag-box" class="diag-box"></div>
 <div id="image-result"></div>
 <div class="gallery-header">
 <span>گالری تصاویر ساخته شده</span>
@@ -1111,8 +1251,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
   var imgsList = [];
   var camStream = null;
   var imgStyle = "photorealistic, ultra detailed, 8k, cinematic lighting";
-  var imgW = 1024;
-  var imgH = 1024;
+  var imgRatio = "1:1";
   var rec = null;
   var recording = false;
   var lastReplyPlain = "";
@@ -1143,7 +1282,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
     t.textContent = msg;
     t.style.display = "block";
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function() { t.style.display = "none"; }, 2600);
+    toastTimer = setTimeout(function() { t.style.display = "none"; }, 2800);
   }
 
   function escapeHtml(str) {
@@ -1280,7 +1419,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
       byId("current-title").textContent = "چت هوشمند و تحلیل";
     } else if (name === "image") {
       byId("image-tab").classList.add("active"); byId("nav-image").classList.add("active");
-      byId("current-title").textContent = "استودیوی رندر تصویر";
+      byId("current-title").textContent = "استودیوی رندر تصویر Gemini";
     } else if (name === "sub") {
       byId("sub-tab").classList.add("active"); byId("nav-sub").classList.add("active");
       byId("current-title").textContent = "خرید اشتراک و ارتقای سقف پیام";
@@ -1567,34 +1706,64 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 
   onClick("btn-random-prompt", function() { byId("img-prompt").value = samplePrompts[Math.floor(Math.random() * samplePrompts.length)]; });
   onClick("btn-clear-gallery", function() { byId("image-gallery").innerHTML = ""; });
+
+  onClick("btn-diag-image", function() {
+    var box = byId("diag-box");
+    box.style.display = "block";
+    box.textContent = "Checking Gemini image config...";
+    fetch("/api/image/diag")
+      .then(function(r) { return r.json(); })
+      .then(function(d) { box.textContent = JSON.stringify(d, null, 2); })
+      .catch(function() { box.textContent = "Error checking /api/image/diag"; });
+  });
+
   onClick("btn-make-image", function() {
     var pr = String((byId("img-prompt") || {}).value || "").trim();
     if (!pr) { showToast("ایده تصویر را بنویسید"); return; }
     var neg = String((byId("img-neg-prompt") || {}).value || "").trim();
     var flt = String((byId("img-filter") || {}).value || "").trim();
+    var sz = String((byId("img-size") || {}).value || "1K");
     var cnt = parseInt((byId("img-count") || {}).value || "1", 10) || 1;
     var res = byId("image-result");
     var startedAt = Date.now();
-    res.innerHTML = "<p style='color:var(--text-muted);grid-column:1/-1;'>در حال ساخت تصویر با gemini-3-pro-image...</p>";
+    res.innerHTML = "<p style='color:var(--text-muted);grid-column:1/-1;'>در حال ساخت تصویر با Gemini...</p>";
     fetch("/api/image", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt: pr, negative_prompt: neg, style: imgStyle + (flt ? ", " + flt : ""), width: imgW, height: imgH, count: cnt, phone: userPhone })
+      body: JSON.stringify({
+        prompt: pr, negative_prompt: neg,
+        style: imgStyle + (flt ? ", " + flt : ""),
+        aspect_ratio: imgRatio, image_size: sz, count: cnt, phone: userPhone
+      })
     }).then(function(r) { return r.json(); }).then(function(d) {
-      if (d && d.status === "success" && d.images) {
+      if (d && d.status === "success" && d.images && d.images.length) {
         var secs = ((Date.now() - startedAt) / 1000).toFixed(1);
         res.innerHTML = "";
         d.images.forEach(function(url, idx) {
           var card = document.createElement("div"); card.className = "img-card-item";
-          card.innerHTML = '<img src="' + url + '" alt="تصویر"><a href="' + url + '" target="_blank" download="arian-' + (idx+1) + '.png" class="download-img-btn">دانلود</a>';
+          var im = document.createElement("img"); im.src = url; im.alt = "تصویر Gemini";
+          var acts = document.createElement("div"); acts.className = "img-card-actions";
+          var dl = document.createElement("a"); dl.href = url; dl.download = "arian-gemini-" + (idx + 1) + ".png"; dl.className = "download-img-btn"; dl.textContent = "دانلود";
+          var toChat = document.createElement("button"); toChat.type = "button"; toChat.className = "send-to-chat-btn"; toChat.textContent = "ارسال به چت";
+          toChat.addEventListener("click", function() {
+            imgsList = [url]; renderThumbs(); openTab("chat"); showToast("تصویر به چت منتقل شد");
+          });
+          acts.appendChild(dl); acts.appendChild(toChat);
+          card.appendChild(im); card.appendChild(acts);
           res.appendChild(card);
+
           var th = document.createElement("img"); th.src = url;
-          th.addEventListener("click", function() { res.innerHTML = '<div class="img-card-item" style="grid-column:1/-1;"><img src="' + url + '"></div>'; });
+          th.addEventListener("click", function() {
+            res.innerHTML = "";
+            var big = document.createElement("div"); big.className = "img-card-item"; big.style.gridColumn = "1/-1";
+            var bigIm = document.createElement("img"); bigIm.src = url;
+            big.appendChild(bigIm); res.appendChild(big);
+          });
           byId("image-gallery").prepend(th);
         });
         byId("stat-images").textContent = String(parseInt(byId("stat-images").textContent || "0", 10) + d.images.length);
-        showToast("آماده شد در " + secs + "s (" + (d.engine || "gemini-3-pro-image") + ")");
+        showToast("آماده شد در " + secs + "s (" + (d.engine || "gemini") + ")");
       } else {
-        res.innerHTML = "<p style='color:#f87171;grid-column:1/-1;'>خطا: " + escapeHtml((d && d.message) || "نامشخص") + "</p>";
+        res.innerHTML = "<p style='color:#f87171;grid-column:1/-1;line-height:1.8;'>خطای Gemini: " + escapeHtml((d && d.message) || "تصویری تولید نشد") + "</p>";
       }
     }).catch(function() {
       res.innerHTML = "<p style='color:#f87171;grid-column:1/-1;'>خطا در ارتباط با سرور.</p>";
@@ -1613,7 +1782,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
   document.querySelectorAll("#ratio-pills .style-pill").forEach(function(p) {
     p.addEventListener("click", function() {
       document.querySelectorAll("#ratio-pills .style-pill").forEach(function(x){x.classList.remove("active");});
-      p.classList.add("active"); imgW = parseInt(p.getAttribute("data-w"), 10) || 1024; imgH = parseInt(p.getAttribute("data-h"), 10) || 1024;
+      p.classList.add("active"); imgRatio = p.getAttribute("data-ratio") || "1:1";
     });
   });
   byId("temp-range").addEventListener("input", function() { byId("temp-val").textContent = this.value; savePrefs(); });
@@ -2099,15 +2268,32 @@ def chat_api():
         return jsonify({"status": "error", "message": str(e)})
 
 
+@app.route("/api/image/diag")
+def image_diag():
+    img_keys = get_image_api_keys()
+    has_key = any(bool(k) for k in img_keys)
+    return jsonify({
+        "status": "ok",
+        "image_keys_count": len(img_keys) if has_key else 0,
+        "configured_image_model": GEMINI_IMAGE_MODEL,
+        "candidates": list(dict.fromkeys([m for m in GEMINI_IMAGE_CANDIDATES if m])),
+        "env_sources_present": {
+            "GEMINI_IMAGE_API_KEY": bool(os.environ.get("GEMINI_IMAGE_API_KEY")),
+            "GEMINI_IMAGE_KEY": bool(os.environ.get("GEMINI_IMAGE_KEY")),
+            "GEMINI_API_KEY": bool(os.environ.get("GEMINI_API_KEY")),
+        },
+    })
+
+
 @app.route("/api/image", methods=["POST"])
 def generate_image():
     data = request.json or {}
     prompt = (data.get("prompt") or "").strip()
     neg_prompt = (data.get("negative_prompt") or "").strip()
     style = data.get("style", "photorealistic, ultra detailed, 8k")
-    width = int(data.get("width") or 1024)
-    height = int(data.get("height") or 1024)
-    count = max(1, min(4, int(data.get("count") or 1)))
+    aspect_ratio = (data.get("aspect_ratio") or "1:1").strip()
+    image_size = (data.get("image_size") or "1K").strip()
+    count = max(1, min(2, int(data.get("count") or 1)))
     phone = data.get("phone")
     try:
         reply = get_gemini_model_and_chat([], f"Translate into concise English image prompt: {prompt}")
@@ -2115,15 +2301,15 @@ def generate_image():
         if neg_prompt:
             base_p += f", avoid {neg_prompt}"
 
-        image_urls = generate_images_with_gemini(base_p, count=count)
-        engine_used = GEMINI_IMAGE_MODEL
+        image_urls, engine_used, err_summary = generate_images_with_gemini(
+            base_p, count=count, aspect_ratio=aspect_ratio, image_size=image_size
+        )
 
         if not image_urls:
-            image_urls = [
-                f"[https://image.pollinations.ai/prompt/](https://image.pollinations.ai/prompt/){urllib.parse.quote(base_p)}?width={width}&height={height}&nologo=true&seed={random.randint(1, 999999)}"
-                for _ in range(count)
-            ]
-            engine_used = "fallback-pollinations"
+            return jsonify({
+                "status": "error",
+                "message": err_summary or "هیچ تصویری از Gemini دریافت نشد. روی «عیب‌یابی Gemini» بزنید.",
+            })
 
         if phone:
             conn = get_db(); cursor = conn.cursor()
