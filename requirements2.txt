@@ -1,4 +1,5 @@
 flask
 google-generativeai
-Pillow
-requests
+google-genai
+pillow
+gunicorn
