@@ -1,461 +1,60 @@
-from flask import Flask, render_template_string, request, jsonify, redirect, make_response
-import sqlite3
+import base64
 import datetime
+import hashlib
+import hmac
+import io
+import json
 import os
+import sqlite3
 import time
 import urllib.parse
 import urllib.request
-import urllib.error
-import json
-import hmac
-import hashlib
-import google.generativeai as genai
+
+from flask import Flask, jsonify, make_response, redirect, render_template_string, request
 from PIL import Image
-import io
-import base64
 
 try:
     from google import genai as genai_new
+    from google.genai import types as genai_types
 except Exception:
     genai_new = None
+    genai_types = None
+
+try:
+    import google.generativeai as genai_legacy
+except Exception:
+    genai_legacy = None
 
 app = Flask(__name__)
 
-FREE_DAILY_LIMIT = 5
-VIP_DAILY_LIMIT = 10
-SUBSCRIPTION_PRICE = "400,000 تومان"
-CARD_NUMBER = "6037991241576150"
-RUBIKA_ID = "@Aryanyasin13911394"
-ADMIN_PIN = "1391"
+# --- تنظیمات عمومی و دیتابیس ---
+DB_PATH = os.environ.get("DB_PATH", "arian_ai.db")
+GOOGLE_VERIFICATION_META = os.environ.get("GOOGLE_VERIFICATION_META", "").strip()
+
+FREE_DAILY_LIMIT = int(os.environ.get("FREE_DAILY_LIMIT", "5"))
+VIP_DAILY_LIMIT = int(os.environ.get("VIP_DAILY_LIMIT", "10"))
+SUBSCRIPTION_PRICE = os.environ.get("SUBSCRIPTION_PRICE", "400,000")
+CARD_NUMBER = os.environ.get("CARD_NUMBER", "6037991241576150")
+RUBIKA_ID = os.environ.get("RUBIKA_ID", "@Aryanyasin13911394")
+
+ADMIN_PIN = os.environ.get("ADMIN_PIN", "1391").strip()
 ADMIN_COOKIE_NAME = "arian_admin_auth"
-ADMIN_SECRET = os.environ.get("ADMIN_SECRET", "arian-secret-key-2026-change-me")
+ADMIN_SECRET = os.environ.get("ADMIN_SECRET", "arian-admin-secret-key-change-me")
+ADMIN_MAX_FAILS = 5
+ADMIN_LOCK_SECONDS = 300
+ADMIN_FAILED_ATTEMPTS = {}
 
-IMAGE_REQUEST_TIMEOUT = 120
-IMAGE_MAX_ATTEMPTS_PER_IMAGE = 8
-VIDEO_REQUEST_TIMEOUT = 120
-
-KLING_BASE_URL = (os.environ.get("KLING_BASE_URL") or "https://api-singapore.klingai.com").rstrip("/")
-KLING_VIDEO_PATH = (os.environ.get("KLING_VIDEO_PATH") or "/text-to-video/kling-4.0-flash").strip()
-if not KLING_VIDEO_PATH.startswith("/"):
-    KLING_VIDEO_PATH = "/" + KLING_VIDEO_PATH
-
-GEMINI_IMAGE_MODEL = (os.environ.get("GEMINI_IMAGE_MODEL") or "gemini-nano-banana-3").strip()
+GEMINI_IMAGE_MODEL = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-nano-banana-3").strip()
 GEMINI_IMAGE_CANDIDATES = [
     GEMINI_IMAGE_MODEL,
-    "gemini-nano-banana-3",
-    "gemini-3-pro-image-preview",
     "gemini-2.5-flash-image",
     "gemini-2.0-flash-exp-image-generation",
 ]
-IMAGEN_CANDIDATES = [
-    "imagen-3.0-generate-002",
-]
-GOOGLE_VERIFICATION_META = '<meta name="google-site-verification" content="M-a5wGrn-_9OnJ9qESgr4VKnHcgN8ECNlWJ2uoXQm-8" />'
+IMAGE_REQUEST_TIMEOUT = int(os.environ.get("IMAGE_REQUEST_TIMEOUT", "60"))
 
-ADMIN_FAILED_ATTEMPTS = {}
-ADMIN_LOCK_SECONDS = 300
-ADMIN_MAX_FAILS = 5
-
-
-def make_admin_token():
-    msg = f"admin1:{ADMIN_PIN}".encode("utf-8")
-    return hmac.new(ADMIN_SECRET.encode("utf-8"), msg, hashlib.sha256).hexdigest()
-
-
-def is_admin_authenticated(req):
-    cookie_val = (req.cookies.get(ADMIN_COOKIE_NAME) or "").strip()
-    if not cookie_val:
-        return False
-    expected = make_admin_token()
-    return hmac.compare_digest(cookie_val, expected)
-
-
-def get_client_ip(req):
-    xff = (req.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
-    return xff or (req.remote_addr or "unknown")
-
-
-def _parse_keys(raw_val):
-    if not raw_val:
-        return []
-    return [k.strip() for k in str(raw_val).replace("\n", ",").split(",") if k.strip()]
-
-
-def get_api_keys():
-    keys = _parse_keys(os.environ.get("GEMINI_API_KEY", ""))
-    return keys or [""]
-
-
-def get_image_api_keys():
-    img_keys = []
-    for env_name in ("GEMINI_IMAGE_API_KEY", "GEMINI_IMAGE_KEY", "GEMINI_API_KEY"):
-        for k in _parse_keys(os.environ.get(env_name, "")):
-            if k not in img_keys:
-                img_keys.append(k)
-    return img_keys or [""]
-
-
-def get_kling_api_keys():
-    keys = []
-    for env_name in ("KLING_API_KEY", "KLING_API_KEYS"):
-        for k in _parse_keys(os.environ.get(env_name, "")):
-            if k not in keys:
-                keys.append(k)
-    return keys
-
-
-global_key_index = 0
-global_img_key_index = 0
-global_kling_key_index = 0
-
-SYSTEM_MODES = {
-    "general": "تو یک دستیار هوش مصنوعی فارسی‌زبان، دقیق، خوش‌برخورد و حرفه‌ای هستی. پاسخ‌ها را شفاف، منظم و کاربردی بنویس.",
-    "coder": "تو یک برنامه‌نویس ارشد و مهندس نرم‌افزار هستی. کدهای تمیز، بهینه، آماده اجرا و بدون خطا بنویس و توضیحات فنی را کوتاه و دقیق بده.",
-    "teacher": "تو یک معلم و مربی صبور و نکته‌سنج هستی. مفاهیم را مرحله‌به‌مرحله، ساده، با مثال‌های روشن و قابل فهم توضیح بده.",
-    "creative": "تو یک نویسنده، طراح ایده و تولیدکننده محتوای خلاق هستی. متن‌های جذاب، متفاوت و الهام‌بخش بنویس.",
-    "analyst": "تو یک تحلیل‌گر دقیق هستی. اطلاعات، تصاویر و مسائل را با ساختار منظم، مزایا/معایب و جمع‌بندی عملی بررسی کن.",
-    "concise": "پاسخ‌ها را بسیار کوتاه، مستقیم، بدون حاشیه و در قالب نکات کلیدی یا مراحل سریع بنویس.",
-    "translator": "تو یک مترجم حرفه‌ای فارسی و انگلیسی هستی. متون را روان، دقیق و متناسب با لحن اصلی ترجمه کن و در صورت نیاز نکات ظریف را توضیح بده.",
-    "strategist": "تو یک مشاور استراتژی و کسب‌وکار هستی. راهکارهای عملی، گام‌به‌گام، واقع‌بینانه و قابل اجرا ارائه بده.",
-}
-
-RESPONSE_LANGUAGES = {
-    "fa": "پاسخ را به زبان فارسی روان و استاندارد بنویس.",
-    "en": "Write the response clearly in English.",
-    "bilingual": "پاسخ را به صورت دو زبانه (ابتدا فارسی و سپس ترجمه یا خلاصه انگلیسی) ارائه بده.",
-}
-
-
-def get_gemini_model_and_chat(
-    gemini_history,
-    message,
-    image_objs=None,
-    mode="general",
-    temperature=0.7,
-    max_tokens=2048,
-    custom_prompt="",
-    lang="fa",
-):
-    global global_key_index
-    keys_list = get_api_keys()
-    total_keys = len(keys_list)
-    image_objs = image_objs or []
-    system_instruction = SYSTEM_MODES.get(mode, SYSTEM_MODES["general"])
-    system_instruction = f"{system_instruction}\n{RESPONSE_LANGUAGES.get(lang, RESPONSE_LANGUAGES['fa'])}"
-    if custom_prompt:
-        system_instruction = f"{system_instruction}\nدستور تکمیلی کاربر: {custom_prompt}"
-    temp_val = float(temperature) if temperature is not None else 0.7
-    max_out = int(max_tokens) if max_tokens is not None else 2048
-
-    for _ in range(total_keys):
-        current_index = global_key_index % total_keys
-        current_key = keys_list[current_index]
-
-        try:
-            if current_key:
-                genai.configure(api_key=current_key)
-            else:
-                genai.configure()
-
-            model = genai.GenerativeModel(
-                "gemini-3-flash-preview",
-                system_instruction=system_instruction,
-                generation_config={
-                    "temperature": temp_val,
-                    "max_output_tokens": max_out,
-                },
-            )
-            chat_session = model.start_chat(history=gemini_history)
-
-            content_parts = [message] + image_objs
-            response = chat_session.send_message(content_parts)
-
-            if response and response.text:
-                used_key_num = current_index + 1
-                reply_text = (
-                    response.text
-                    + f"\n\n<small style='color: #818cf8; opacity: 0.75; font-size: 11.5px;'>کلید {used_key_num} از {total_keys}</small>"
-                )
-                global_key_index = (global_key_index + 1) % total_keys
-                return reply_text
-        except Exception:
-            global_key_index = (global_key_index + 1) % total_keys
-            continue
-
-    return None
-
-
-def _extract_images_from_sdk_response(response):
-    results = []
-    candidates = getattr(response, "candidates", None) or []
-    for cand in candidates:
-        content = getattr(cand, "content", None)
-        parts = getattr(content, "parts", None) or []
-        for part in parts:
-            inline_data = getattr(part, "inline_data", None)
-            if inline_data and getattr(inline_data, "data", None):
-                mime = getattr(inline_data, "mime_type", None) or "image/png"
-                raw = inline_data.data
-                if isinstance(raw, bytes):
-                    b64_str = base64.b64encode(raw).decode("ascii")
-                else:
-                    b64_str = str(raw)
-                results.append(f"data:{mime};base64,{b64_str}")
-    return results
-
-
-def _generate_image_interactions(api_key, model_name, prompt_text):
-    if genai_new is None:
-        return None, "google-genai نصب نیست."
-    try:
-        client = genai_new.Client(api_key=api_key) if api_key else genai_new.Client()
-        interaction = client.interactions.create(
-            model=model_name,
-            input=prompt_text,
-        )
-        out = getattr(interaction, "output_image", None)
-        raw = getattr(out, "data", None)
-        if raw:
-            mime = getattr(out, "mime_type", None) or "image/png"
-            b64_str = base64.b64encode(raw).decode("ascii") if isinstance(raw, bytes) else str(raw)
-            return f"data:{mime};base64,{b64_str}", ""
-        return None, f"{model_name} interactions: خروجی تصویری یافت نشد"
-    except Exception as e:
-        return None, f"{model_name} interactions: {str(e)[:160]}"
-
-
-def _generate_image_gemini_rest(api_key, model_name, prompt_text, aspect_ratio="1:1", image_size="1K"):
-    if not api_key:
-        return None, "کلید API تصویری تنظیم نشده است."
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{urllib.parse.quote(model_name)}:generateContent?key={urllib.parse.quote(api_key)}"
-    )
-    image_cfg = {"aspectRatio": aspect_ratio}
-    if ("gemini-3" in model_name or "nano-banana" in model_name) and image_size in ("1K", "2K"):
-        image_cfg["imageSize"] = image_size
-    payload = {
-        "contents": [{"parts": [{"text": prompt_text}]}],
-        "generationConfig": {
-            "responseModalities": ["IMAGE"],
-            "imageConfig": image_cfg,
-        },
-    }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=IMAGE_REQUEST_TIMEOUT) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        for cand in data.get("candidates") or []:
-            for part in (cand.get("content") or {}).get("parts") or []:
-                inline = part.get("inlineData") or part.get("inline_data")
-                if inline and inline.get("data"):
-                    mime = inline.get("mimeType") or inline.get("mime_type") or "image/png"
-                    return f"data:{mime};base64,{inline['data']}", ""
-        return None, f"{model_name}: تصویر برنگشت"
-    except urllib.error.HTTPError as e:
-        try:
-            body = e.read().decode("utf-8", errors="ignore")
-        except Exception:
-            body = str(e)
-        return None, f"{model_name} ({e.code}): {body[:160]}"
-    except Exception as e:
-        return None, f"{model_name}: {str(e)[:160]}"
-
-
-def _generate_image_imagen_rest(api_key, model_name, prompt_text, aspect_ratio="1:1"):
-    if not api_key:
-        return None, "کلید API تنظیم نشده است."
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{urllib.parse.quote(model_name)}:predict?key={urllib.parse.quote(api_key)}"
-    )
-    payload = {
-        "instances": [{"prompt": prompt_text}],
-        "parameters": {"sampleCount": 1, "aspectRatio": aspect_ratio},
-    }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=IMAGE_REQUEST_TIMEOUT) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        preds = data.get("predictions") or []
-        if preds and preds[0].get("bytesBase64Encoded"):
-            mime = preds[0].get("mimeType") or "image/png"
-            return f"data:{mime};base64,{preds[0]['bytesBase64Encoded']}", ""
-        return None, f"{model_name}: خروجی خالی"
-    except urllib.error.HTTPError as e:
-        return None, f"{model_name} ({e.code})"
-    except Exception as e:
-        return None, f"{model_name}: {str(e)[:120]}"
-
-
-def generate_images_with_gemini(prompt_text, count=1, aspect_ratio="1:1", image_size="1K"):
-    global global_img_key_index
-    keys_list = get_image_api_keys()
-    total_keys = len(keys_list)
-    collected = []
-    errors = []
-    used_engine = GEMINI_IMAGE_MODEL
-
-    models_to_try = []
-    for m in GEMINI_IMAGE_CANDIDATES:
-        if m and m not in models_to_try:
-            models_to_try.append(m)
-
-    deadline = time.monotonic() + IMAGE_REQUEST_TIMEOUT
-
-    for _ in range(count):
-        generated_one = None
-        attempts = 0
-
-        for model_name in models_to_try:
-            if generated_one or time.monotonic() >= deadline or attempts >= IMAGE_MAX_ATTEMPTS_PER_IMAGE:
-                break
-
-            key_tries = min(total_keys, 3)
-            for _ in range(key_tries):
-                if time.monotonic() >= deadline or attempts >= IMAGE_MAX_ATTEMPTS_PER_IMAGE:
-                    break
-                attempts += 1
-                idx = global_img_key_index % total_keys
-                key = keys_list[idx]
-                global_img_key_index = (global_img_key_index + 1) % total_keys
-
-                if key and genai_new is not None:
-                    img_data, err = _generate_image_interactions(key, model_name, prompt_text)
-                    if img_data:
-                        generated_one = img_data
-                        used_engine = f"{model_name} interactions (key #{idx + 1})"
-                        break
-                    if err:
-                        errors.append(err)
-
-                img_data, err = _generate_image_gemini_rest(key, model_name, prompt_text, aspect_ratio, image_size)
-                if img_data:
-                    generated_one = img_data
-                    used_engine = f"{model_name} (key #{idx + 1})"
-                    break
-                if err:
-                    errors.append(err)
-
-                if time.monotonic() < deadline:
-                    try:
-                        if key:
-                            genai.configure(api_key=key)
-                        else:
-                            genai.configure()
-                        resp = genai.GenerativeModel(model_name).generate_content(prompt_text)
-                        imgs = _extract_images_from_sdk_response(resp)
-                        if imgs:
-                            generated_one = imgs[0]
-                            used_engine = f"{model_name} sdk (key #{idx + 1})"
-                            break
-                    except Exception as e:
-                        errors.append(f"{model_name} sdk: {str(e)[:120]}")
-
-        if not generated_one and time.monotonic() < deadline:
-            for im_model in IMAGEN_CANDIDATES:
-                key_tries = min(total_keys, 2)
-                for _ in range(key_tries):
-                    if time.monotonic() >= deadline:
-                        break
-                    idx = global_img_key_index % total_keys
-                    key = keys_list[idx]
-                    global_img_key_index = (global_img_key_index + 1) % total_keys
-                    img_data, err = _generate_image_imagen_rest(key, im_model, prompt_text, aspect_ratio)
-                    if img_data:
-                        generated_one = img_data
-                        used_engine = f"{im_model} (key #{idx + 1})"
-                        break
-                    if err:
-                        errors.append(err)
-                if generated_one:
-                    break
-
-        if generated_one:
-            collected.append(generated_one)
-        else:
-            break
-
-    err_summary = " | ".join(dict.fromkeys(errors))[:400] if not collected else ""
-    return collected, used_engine, err_summary
-
-
-def _extract_kling_video_info(payload):
-    if not isinstance(payload, dict):
-        return None, None
-    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
-    task_id = (
-        data.get("task_id")
-        or data.get("id")
-        or payload.get("task_id")
-        or payload.get("id")
-    )
-    video_url = data.get("video_url") or payload.get("video_url")
-    if not video_url and isinstance(data.get("works"), list) and data["works"]:
-        w0 = data["works"][0]
-        if isinstance(w0, dict):
-            video_url = (w0.get("resource") or {}).get("resource") or w0.get("url")
-    return video_url, task_id
-
-
-def create_kling_video_task(prompt_text, duration=5, aspect_ratio="16:9"):
-    global global_kling_key_index
-    keys = get_kling_api_keys()
-    if not keys:
-        return None, "کلید KLING_API_KEY تنظیم نشده است."
-
-    url = f"{KLING_BASE_URL}{KLING_VIDEO_PATH}"
-    body_obj = {
-        "prompt": prompt_text,
-        "settings": {
-            "duration": int(duration),
-            "aspect_ratio": aspect_ratio,
-        },
-    }
-    raw_body = json.dumps(body_obj).encode("utf-8")
-    errors = []
-
-    for _ in range(len(keys)):
-        idx = global_kling_key_index % len(keys)
-        key = keys[idx]
-        global_kling_key_index = (global_kling_key_index + 1) % len(keys)
-
-        req = urllib.request.Request(
-            url,
-            data=raw_body,
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {key}",
-            },
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=VIDEO_REQUEST_TIMEOUT) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                video_url, task_id = _extract_kling_video_info(data)
-                return {
-                    "video_url": video_url,
-                    "task_id": task_id,
-                    "raw": data,
-                    "key_index": idx + 1,
-                }, ""
-        except urllib.error.HTTPError as e:
-            err_body = e.read().decode("utf-8", errors="ignore")
-            errors.append(f"key#{idx+1} ({e.code}): {err_body[:220]}")
-        except Exception as e:
-            errors.append(f"key#{idx+1}: {str(e)[:220]}")
-
-    return None, " | ".join(errors)[:450]
+KLING_BASE_URL = os.environ.get("KLING_BASE_URL", "https://api-singapore.klingai.com").rstrip("/")
+KLING_VIDEO_PATH = os.environ.get("KLING_VIDEO_PATH", "/text-to-video/kling-3.0-turbo").strip()
+VIDEO_REQUEST_TIMEOUT = int(os.environ.get("VIDEO_REQUEST_TIMEOUT", "60"))
 
 
 def today_str():
@@ -463,38 +62,42 @@ def today_str():
 
 
 def get_db():
-    conn = sqlite3.connect("database.db", timeout=30, check_same_thread=False)
+    conn = sqlite3.connect(DB_PATH, timeout=30)
+    conn.execute("PRAGMA journal_mode=WAL;")
+    return conn
+
+
+def init_db():
+    conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("PRAGMA journal_mode=WAL;")
-    cursor.execute("PRAGMA busy_timeout=30000;")
-    cursor.execute("PRAGMA synchronous=NORMAL;")
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS users (
             phone TEXT PRIMARY KEY,
             name TEXT,
-            text_count INT,
-            image_count INT,
+            text_count INTEGER DEFAULT 0,
+            image_count INTEGER DEFAULT 0,
             last_login TEXT,
-            is_vip INT DEFAULT 0,
+            is_vip INTEGER DEFAULT 0,
             vip_expires TEXT DEFAULT '',
             daily_date TEXT DEFAULT '',
-            daily_used INT DEFAULT 0,
-            is_blocked INT DEFAULT 0
+            daily_used INTEGER DEFAULT 0,
+            is_blocked INTEGER DEFAULT 0
         )
     """)
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS sessions (
-            id TEXT PRIMARY KEY,
+            id TEXT,
             phone TEXT,
             title TEXT,
-            created_at TEXT
+            created_at TEXT,
+            PRIMARY KEY (id, phone)
         )
     """)
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS chat_history (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             phone TEXT,
-            session_id TEXT,
+            session_id TEXT DEFAULT 'default',
             role TEXT,
             content TEXT,
             timestamp TEXT
@@ -507,29 +110,281 @@ def get_db():
             name TEXT,
             tracking_note TEXT,
             created_at TEXT,
-            status TEXT
+            status TEXT DEFAULT 'pending'
         )
     """)
-
-    cursor.execute("PRAGMA table_info(users)")
-    existing_cols = {row[1] for row in cursor.fetchall()}
-    migrations = [
-        ("is_vip", "INT DEFAULT 0"),
-        ("vip_expires", "TEXT DEFAULT ''"),
-        ("daily_date", "TEXT DEFAULT ''"),
-        ("daily_used", "INT DEFAULT 0"),
-        ("is_blocked", "INT DEFAULT 0"),
-    ]
-    for col_name, col_def in migrations:
-        if col_name not in existing_cols:
-            cursor.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}")
-
     conn.commit()
-    return conn
+    conn.close()
+
+
+init_db()
+
+
+def get_client_ip(req):
+    xff = (req.headers.get("X-Forwarded-For") or "").strip()
+    if xff:
+        return xff.split(",")[0].strip()
+    return (req.remote_addr or "unknown").strip()
+
+
+def make_admin_token():
+    msg = f"admin1:{ADMIN_PIN}".encode("utf-8")
+    return hmac.new(ADMIN_SECRET.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+
+
+def is_admin_authenticated(req):
+    token = (req.cookies.get(ADMIN_COOKIE_NAME) or "").strip()
+    if not token:
+        return False
+    return hmac.compare_digest(token, make_admin_token())
+
+
+def _parse_key_list(raw):
+    if not raw:
+        return []
+    parts = []
+    for chunk in str(raw).replace("\n", ",").split(","):
+        k = chunk.strip()
+        if k and k not in parts:
+            parts.append(k)
+    return parts
+
+
+def get_gemini_api_keys():
+    keys = []
+    for env_name in ("GEMINI_API_KEYS", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        for k in _parse_key_list(os.environ.get(env_name, "")):
+            if k not in keys:
+                keys.append(k)
+    return keys
+
+
+def get_image_api_keys():
+    keys = []
+    for env_name in ("GEMINI_IMAGE_API_KEY", "GEMINI_IMAGE_KEY", "GEMINI_API_KEYS", "GEMINI_API_KEY"):
+        for k in _parse_key_list(os.environ.get(env_name, "")):
+            if k not in keys:
+                keys.append(k)
+    return keys
+
+
+def get_kling_api_keys():
+    keys = []
+    for env_name in ("KLING_API_KEYS", "KLING_API_KEY"):
+        for k in _parse_key_list(os.environ.get(env_name, "")):
+            if k not in keys:
+                keys.append(k)
+    return keys
+
+
+def build_system_instruction(mode="general", lang="fa", custom_prompt=""):
+    mode_map = {
+        "general": "You are Arian AI, a helpful, accurate, and friendly assistant.",
+        "coder": "You are a senior software engineer. Provide clean, well-structured, runnable code with brief explanations.",
+        "teacher": "You are a patient teacher. Explain complex ideas simply with clear examples.",
+        "creative": "You are a creative writer and strategist. Deliver original, engaging ideas.",
+        "analyst": "You are a sharp analyst. Break down pros, cons, risks, and trade-offs objectively.",
+        "concise": "Be concise, direct, and structured.",
+        "translator": "You are a professional translator. Preserve tone, nuance, and accuracy.",
+        "strategist": "You are a practical business and product strategist.",
+    }
+    lang_map = {
+        "fa": "Respond in fluent, natural Persian (فارسی).",
+        "en": "Respond in clear English.",
+        "bilingual": "Respond in Persian with concise English equivalents for key terms.",
+    }
+    parts = [mode_map.get(mode, mode_map["general"]), lang_map.get(lang, lang_map["fa"])]
+    if custom_prompt:
+        parts.append(f"User custom instruction: {custom_prompt}")
+    return "\n".join(parts)
+
+
+def get_gemini_model_and_chat(
+    history,
+    message,
+    pil_images=None,
+    mode="general",
+    temperature=0.7,
+    max_tokens=2048,
+    custom_prompt="",
+    lang="fa",
+):
+    keys = get_gemini_api_keys()
+    if not keys:
+        return "⚠️ کلید GEMINI_API_KEY در متغیرهای محیطی تنظیم نشده است."
+
+    sys_inst = build_system_instruction(mode=mode, lang=lang, custom_prompt=custom_prompt)
+    last_err = ""
+
+    # 1) تلاش با SDK جدید google-genai
+    if genai_new is not None:
+        contents = []
+        for turn in history or []:
+            role = "user" if turn.get("role") == "user" else "model"
+            txt = " ".join(str(p) for p in (turn.get("parts") or []) if p)
+            if txt:
+                contents.append({"role": role, "parts": [{"text": txt}]})
+
+        user_parts = []
+        if message:
+            user_parts.append({"text": message})
+        for im in pil_images or []:
+            buf = io.BytesIO()
+            im.save(buf, format="JPEG", quality=85)
+            user_parts.append({
+                "inline_data": {
+                    "mime_type": "image/jpeg",
+                    "data": base64.b64encode(buf.getvalue()).decode("utf-8"),
+                }
+            })
+        if user_parts:
+            contents.append({"role": "user", "parts": user_parts})
+
+        for key in keys:
+            try:
+                client = genai_new.Client(api_key=key)
+                cfg = None
+                if genai_types is not None:
+                    cfg = genai_types.GenerateContentConfig(
+                        system_instruction=sys_inst,
+                        temperature=float(temperature),
+                        max_output_tokens=int(max_tokens),
+                    )
+                resp = client.models.generate_content(
+                    model=os.environ.get("GEMINI_CHAT_MODEL", "gemini-2.5-flash"),
+                    contents=contents,
+                    config=cfg,
+                )
+                txt = getattr(resp, "text", None)
+                if txt and txt.strip():
+                    return txt.strip()
+            except Exception as e:
+                last_err = str(e)
+
+    # 2) Fallback با SDK قدیمی
+    if genai_legacy is not None:
+        for key in keys:
+            try:
+                genai_legacy.configure(api_key=key)
+                model = genai_legacy.GenerativeModel(
+                    model_name=os.environ.get("GEMINI_CHAT_MODEL", "gemini-2.5-flash"),
+                    system_instruction=sys_inst,
+                )
+                payload = []
+                if message:
+                    payload.append(message)
+                for im in pil_images or []:
+                    payload.append(im)
+                resp = model.generate_content(
+                    payload,
+                    generation_config={
+                        "temperature": float(temperature),
+                        "max_output_tokens": int(max_tokens),
+                    },
+                )
+                txt = getattr(resp, "text", None)
+                if txt and txt.strip():
+                    return txt.strip()
+            except Exception as e:
+                last_err = str(e)
+
+    return f"⚠️ خطا در دریافت پاسخ از Gemini: {last_err or 'نامشخص'}"
+
+
+def generate_images_with_gemini(prompt, count=1, aspect_ratio="1:1", image_size="1K"):
+    keys = get_image_api_keys()
+    if not keys:
+        return [], "none", "کلید تصویر Gemini تنظیم نشده است."
+
+    candidates = list(dict.fromkeys([m for m in GEMINI_IMAGE_CANDIDATES if m]))
+    errors = []
+
+    for key in keys:
+        for model_name in candidates:
+            try:
+                url = (
+                    f"https://generativelanguage.googleapis.com/v1beta/models/"
+                    f"{urllib.parse.quote(model_name)}:generateContent?key={urllib.parse.quote(key)}"
+                )
+                body = {
+                    "contents": [{"parts": [{"text": f"{prompt} (aspect ratio {aspect_ratio}, {image_size})"}]}],
+                    "generationConfig": {"responseModalities": ["IMAGE", "TEXT"]},
+                }
+                req = urllib.request.Request(
+                    url,
+                    data=json.dumps(body).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=IMAGE_REQUEST_TIMEOUT) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+
+                urls = []
+                for cand in data.get("candidates") or []:
+                    parts = ((cand.get("content") or {}).get("parts")) or []
+                    for part in parts:
+                        inline = part.get("inlineData") or part.get("inline_data")
+                        if inline and inline.get("data"):
+                            mime = inline.get("mimeType") or inline.get("mime_type") or "image/png"
+                            urls.append(f"data:{mime};base64,{inline['data']}")
+                            if len(urls) >= count:
+                                return urls, model_name, ""
+                if urls:
+                    return urls, model_name, ""
+            except Exception as e:
+                errors.append(f"{model_name}: {e}")
+
+    return [], "none", " | ".join(errors[-3:]) or "تولید تصویر ناموفق بود."
+
+
+def create_kling_video_task(prompt, duration=5, aspect_ratio="16:9"):
+    keys = get_kling_api_keys()
+    if not keys:
+        return None, "کلید KLING_API_KEY تنظیم نشده است."
+
+    path = KLING_VIDEO_PATH if KLING_VIDEO_PATH.startswith("/") else f"/{KLING_VIDEO_PATH}"
+    url = f"{KLING_BASE_URL}{path}"
+    payload = {
+        "prompt": prompt,
+        "duration": str(duration),
+        "aspect_ratio": aspect_ratio,
+    }
+
+    last_err = ""
+    for api_key in keys:
+        try:
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {api_key}",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=VIDEO_REQUEST_TIMEOUT) as resp:
+                raw_text = resp.read().decode("utf-8")
+                parsed = json.loads(raw_text) if raw_text else {}
+
+            data_obj = parsed.get("data") if isinstance(parsed, dict) else {}
+            task_id = None
+            video_url = None
+            if isinstance(data_obj, dict):
+                task_id = data_obj.get("task_id") or data_obj.get("id")
+                works = data_obj.get("task_result", {}).get("videos") if isinstance(data_obj.get("task_result"), dict) else None
+                if works and isinstance(works, list):
+                    video_url = works[0].get("url")
+
+            return {"task_id": task_id, "video_url": video_url, "raw": parsed}, None
+        except Exception as e:
+            last_err = str(e)
+
+    return None, last_err or "خطا در ارتباط با Kling API"
 
 
 def get_user_quota_info(cursor, phone, name="کاربر"):
     now_date = today_str()
+    now_ts = str(datetime.datetime.now())
     cursor.execute(
         "SELECT name, text_count, image_count, is_vip, vip_expires, daily_date, daily_used, is_blocked FROM users WHERE phone = ?",
         (phone,),
@@ -537,12 +392,25 @@ def get_user_quota_info(cursor, phone, name="کاربر"):
     row = cursor.fetchone()
     if not row:
         cursor.execute(
-            "INSERT INTO users (phone, name, text_count, image_count, last_login, is_vip, vip_expires, daily_date, daily_used, is_blocked) VALUES (?, ?, 0, 0, ?, 0, '', ?, 0, 0)",
-            (phone, name, str(datetime.datetime.now()), now_date),
+            """
+            INSERT INTO users (phone, name, text_count, image_count, last_login, is_vip, vip_expires, daily_date, daily_used, is_blocked)
+            VALUES (?, ?, 0, 0, ?, 0, '', ?, 0, 0)
+            """,
+            (phone, name, now_ts, now_date),
         )
-        is_vip, vip_expires, daily_used, text_count, image_count, is_blocked = 0, "", 0, 0, 0, 0
+        text_count = 0
+        image_count = 0
+        is_vip = 0
+        vip_expires = ""
+        daily_used = 0
+        is_blocked = 0
     else:
         db_name, text_count, image_count, is_vip, vip_expires, daily_date, daily_used, is_blocked = row
+        if name and name != "کاربر" and name != db_name:
+            cursor.execute("UPDATE users SET name = ?, last_login = ? WHERE phone = ?", (name, now_ts, phone))
+        else:
+            cursor.execute("UPDATE users SET last_login = ? WHERE phone = ?", (now_ts, phone))
+
         text_count = text_count or 0
         image_count = image_count or 0
         is_vip = int(is_vip or 0)
@@ -595,8 +463,8 @@ LOGIN_PAGE = """<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 __GOOGLE_META__
-<title>هوش مصنوعی آرین | چت، تصویر و ویدیو Kling</title>
-<meta name="description" content="سامانه هوش مصنوعی آرین برای چت هوشمند فارسی، تولید تصویر Gemini و ساخت ویدیو با Kling.">
+<title>هوش مصنوعی آرین | چت، تصویر و ویدیو Kling 3.0 Turbo</title>
+<meta name="description" content="سامانه هوش مصنوعی آرین برای چت هوشمند فارسی، تولید تصویر Gemini و ساخت ویدیو با Kling 3.0 Turbo.">
 <meta name="robots" content="index, follow">
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; font-family: Tahoma, 'Segoe UI', sans-serif; }
@@ -626,9 +494,9 @@ button:hover { filter: brightness(1.08); }
 </head>
 <body>
 <div class="box">
-<div class="pill">نسخه پرو • چت، تصویر Gemini و ویدیو Kling</div>
+<div class="pill">نسخه پرو • چت، تصویر Gemini و ویدیو Kling 3.0 Turbo</div>
 <h1>هوش مصنوعی آرین</h1>
-<p>دستیار هوشمند فارسی با قابلیت مقایسه چند تصویر، کدنویسی، استودیوی تصویر Gemini و ساخت ویدیو با Kling</p>
+<p>دستیار هوشمند فارسی با قابلیت مقایسه چند تصویر، کدنویسی، استودیوی تصویر Gemini و ساخت ویدیو با Kling 3.0 Turbo</p>
 <form action="/do-login" method="POST">
 <input type="text" name="name" placeholder="نام و نام خانوادگی" required>
 <input type="text" name="phone" placeholder="شماره تلفن (مثلا 09123456789)" required>
@@ -637,7 +505,7 @@ button:hover { filter: brightness(1.08); }
 <div class="features">
 <div class="feat">رایگان: ۵/روز</div>
 <div class="feat">اشتراک: ۱۰/روز</div>
-<div class="feat">Kling Video</div>
+<div class="feat">Kling 3.0 Turbo</div>
 </div>
 <div class="note">با فعال‌سازی اشتراک ماهانه ۴۰۰,۰۰۰ تومان، وضعیت شما بلافاصله به «دارای اشتراک (۱۰/۱۰)» تغییر می‌کند.</div>
 </div>
@@ -994,8 +862,8 @@ APP_PAGE = """<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 __GOOGLE_META__
-<title>هوش مصنوعی آرین | چت، تصویر و ویدیو Kling</title>
-<meta name="description" content="چت هوشمند فارسی، تحلیل چند تصویر، استودیوی تصویر Gemini و استودیوی ویدیو Kling.">
+<title>هوش مصنوعی آرین | چت، تصویر و ویدیو Kling 3.0 Turbo</title>
+<meta name="description" content="چت هوشمند فارسی، تحلیل چند تصویر، استودیوی تصویر Gemini و استودیوی ویدیو Kling 3.0 Turbo.">
 <meta name="robots" content="index, follow">
 <style>
 :root {
@@ -1175,7 +1043,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 <ul class="menu-list">
 <li><button type="button" class="menu-item active" id="nav-chat"><span>چت هوشمند</span></button></li>
 <li><button type="button" class="menu-item" id="nav-image"><span>استودیوی تصویر</span></button></li>
-<li><button type="button" class="menu-item" id="nav-video"><span>استودیوی ویدیو (Kling)</span></button></li>
+<li><button type="button" class="menu-item" id="nav-video"><span>استودیوی ویدیو (Kling 3.0 Turbo)</span></button></li>
 <li><button type="button" class="menu-item sub-highlight" id="nav-sub"><span>خرید اشتراک (۱۰ از ۱۰)</span></button></li>
 <div class="menu-divider"></div>
 <li><button type="button" class="menu-item" id="btn-export-txt"><span>خروجی متن گفتگو</span></button></li>
@@ -1342,8 +1210,8 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 <div id="video-tab" class="content-area">
 <div class="image-studio">
 <div class="studio-card">
-<h2 style="margin-bottom:6px;font-size:19px;text-align:center;">استودیوی ویدیو Kling</h2>
-<p style="color:var(--text-muted);margin-bottom:13px;font-size:13px;text-align:center;">مسیر قابل تنظیم از طریق <code>KLING_VIDEO_PATH</code> با کلید <code>KLING_API_KEY</code></p>
+<h2 style="margin-bottom:6px;font-size:19px;text-align:center;">استودیوی ویدیو Kling 3.0 Turbo</h2>
+<p style="color:var(--text-muted);margin-bottom:13px;font-size:13px;text-align:center;">مسیر پیش‌فرض <code>/text-to-video/kling-3.0-turbo</code> (قابل تغییر با <code>KLING_VIDEO_PATH</code> و کلید <code>KLING_API_KEY</code>)</p>
 <input type="text" id="vid-prompt" placeholder="مثلاً: Close-up: A single drop of water falls from the tip...">
 <div class="studio-options-row">
 <label for="vid-duration">مدت زمان:</label>
@@ -1359,8 +1227,8 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 </select>
 </div>
 <div class="studio-btn-row">
-<button type="button" class="studio-btn" id="btn-make-video">ساخت ویدیو با Kling</button>
-<button type="button" class="diag-btn" id="btn-diag-video">عیب‌یابی Kling</button>
+<button type="button" class="studio-btn" id="btn-make-video">ساخت ویدیو با Kling 3.0 Turbo</button>
+<button type="button" class="diag-btn" id="btn-diag-video">عیب‌یابی Kling 3.0 Turbo</button>
 </div>
 <div id="vid-diag-box" class="diag-box"></div>
 <div id="video-result" style="margin-top:14px;"></div>
@@ -1598,7 +1466,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
       byId("current-title").textContent = "استودیوی رندر تصویر Gemini";
     } else if (name === "video") {
       byId("video-tab").classList.add("active"); byId("nav-video").classList.add("active");
-      byId("current-title").textContent = "استودیوی ویدیو Kling";
+      byId("current-title").textContent = "استودیوی ویدیو Kling 3.0 Turbo";
     } else if (name === "sub") {
       byId("sub-tab").classList.add("active"); byId("nav-sub").classList.add("active");
       byId("current-title").textContent = "خرید اشتراک و ارتقای سقف پیام";
@@ -1953,7 +1821,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
   onClick("btn-diag-video", function() {
     var box = byId("vid-diag-box");
     box.style.display = "block";
-    box.textContent = "Checking Kling config...";
+    box.textContent = "Checking Kling 3.0 Turbo config...";
     fetch("/api/video/diag")
       .then(function(r) { return r.json(); })
       .then(function(d) { box.textContent = JSON.stringify(d, null, 2); })
@@ -1966,7 +1834,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
     var dur = parseInt((byId("vid-duration") || {}).value || "5", 10) || 5;
     var rat = String((byId("vid-ratio") || {}).value || "16:9");
     var res = byId("video-result");
-    res.innerHTML = "<p style='color:var(--text-muted);'>در حال ارسال درخواست به Kling...</p>";
+    res.innerHTML = "<p style='color:var(--text-muted);'>در حال ارسال درخواست به Kling 3.0 Turbo...</p>";
 
     fetch("/api/video", {
       method: "POST",
@@ -1976,13 +1844,13 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
     .then(function(r) { return r.json(); })
     .then(function(d) {
       if (!d || d.status !== "success") {
-        res.innerHTML = "<p style='color:#f87171;line-height:1.8;'>خطای Kling: " + escapeHtml((d && d.message) || "خطا در ساخت ویدیو") + "</p>";
+        res.innerHTML = "<p style='color:#f87171;line-height:1.8;'>خطای Kling 3.0 Turbo: " + escapeHtml((d && d.message) || "خطا در ساخت ویدیو") + "</p>";
         return;
       }
       var html = "";
       if (d.video_url) {
         html += '<div class="img-card-item"><video src="' + escapeHtml(d.video_url) + '" controls style="width:100%;border-radius:10px;"></video>' +
-                '<div class="img-card-actions"><a class="download-img-btn" href="' + escapeHtml(d.video_url) + '" download="kling.mp4">دانلود ویدیو</a></div></div>';
+                '<div class="img-card-actions"><a class="download-img-btn" href="' + escapeHtml(d.video_url) + '" download="kling-3-turbo.mp4">دانلود ویدیو</a></div></div>';
       }
       if (d.task_id) {
         html += '<div style="margin-top:10px;color:#34d399;font-size:13px;">تسک ثبت شد. Task ID: <code dir="ltr">' + escapeHtml(d.task_id) + '</code></div>';
@@ -1991,7 +1859,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
         html += '<pre class="diag-box" style="display:block;">' + escapeHtml(JSON.stringify(d.raw, null, 2)) + '</pre>';
       }
       res.innerHTML = html;
-      showToast("درخواست Kling ثبت شد");
+      showToast("درخواست Kling 3.0 Turbo ثبت شد");
     })
     .catch(function() {
       res.innerHTML = "<p style='color:#f87171;'>خطا در ارتباط با سرور.</p>";
@@ -2609,7 +2477,7 @@ def generate_video():
 
         result, err = create_kling_video_task(base_prompt, duration=duration, aspect_ratio=aspect_ratio)
         if err or not result:
-            return jsonify({"status": "error", "message": err or "خطا در ارتباط با Kling"})
+            return jsonify({"status": "error", "message": err or "خطا در ارتباط با Kling 3.0 Turbo"})
 
         return jsonify({
             "status": "success",
