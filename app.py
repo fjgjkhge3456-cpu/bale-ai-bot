@@ -14,6 +14,11 @@ from PIL import Image
 import io
 import base64
 
+try:
+    from google import genai as genai_new
+except Exception:
+    genai_new = None
+
 app = Flask(__name__)
 
 FREE_DAILY_LIMIT = 5
@@ -30,7 +35,7 @@ IMAGE_MAX_ATTEMPTS_PER_IMAGE = 8
 VIDEO_REQUEST_TIMEOUT = 120
 
 KLING_BASE_URL = (os.environ.get("KLING_BASE_URL") or "https://api-singapore.klingai.com").rstrip("/")
-KLING_VIDEO_PATH = (os.environ.get("KLING_VIDEO_PATH") or "/text-to-video/kling-4.5-preview").strip()
+KLING_VIDEO_PATH = (os.environ.get("KLING_VIDEO_PATH") or "/text-to-video/kling-4.0-flash").strip()
 if not KLING_VIDEO_PATH.startswith("/"):
     KLING_VIDEO_PATH = "/" + KLING_VIDEO_PATH
 
@@ -199,6 +204,26 @@ def _extract_images_from_sdk_response(response):
     return results
 
 
+def _generate_image_interactions(api_key, model_name, prompt_text):
+    if genai_new is None:
+        return None, "google-genai نصب نیست."
+    try:
+        client = genai_new.Client(api_key=api_key) if api_key else genai_new.Client()
+        interaction = client.interactions.create(
+            model=model_name,
+            input=prompt_text,
+        )
+        out = getattr(interaction, "output_image", None)
+        raw = getattr(out, "data", None)
+        if raw:
+            mime = getattr(out, "mime_type", None) or "image/png"
+            b64_str = base64.b64encode(raw).decode("ascii") if isinstance(raw, bytes) else str(raw)
+            return f"data:{mime};base64,{b64_str}", ""
+        return None, f"{model_name} interactions: خروجی تصویری یافت نشد"
+    except Exception as e:
+        return None, f"{model_name} interactions: {str(e)[:160]}"
+
+
 def _generate_image_gemini_rest(api_key, model_name, prompt_text, aspect_ratio="1:1", image_size="1K"):
     if not api_key:
         return None, "کلید API تصویری تنظیم نشده است."
@@ -304,6 +329,15 @@ def generate_images_with_gemini(prompt_text, count=1, aspect_ratio="1:1", image_
                 idx = global_img_key_index % total_keys
                 key = keys_list[idx]
                 global_img_key_index = (global_img_key_index + 1) % total_keys
+
+                if key and genai_new is not None:
+                    img_data, err = _generate_image_interactions(key, model_name, prompt_text)
+                    if img_data:
+                        generated_one = img_data
+                        used_engine = f"{model_name} interactions (key #{idx + 1})"
+                        break
+                    if err:
+                        errors.append(err)
 
                 img_data, err = _generate_image_gemini_rest(key, model_name, prompt_text, aspect_ratio, image_size)
                 if img_data:
@@ -561,8 +595,8 @@ LOGIN_PAGE = """<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 __GOOGLE_META__
-<title>هوش مصنوعی آرین | چت، تصویر و ویدیو Kling 4.5</title>
-<meta name="description" content="سامانه هوش مصنوعی آرین برای چت هوشمند فارسی، تولید تصویر Gemini و ساخت ویدیو با Kling 4.5 Preview.">
+<title>هوش مصنوعی آرین | چت، تصویر و ویدیو Kling</title>
+<meta name="description" content="سامانه هوش مصنوعی آرین برای چت هوشمند فارسی، تولید تصویر Gemini و ساخت ویدیو با Kling.">
 <meta name="robots" content="index, follow">
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; font-family: Tahoma, 'Segoe UI', sans-serif; }
@@ -592,9 +626,9 @@ button:hover { filter: brightness(1.08); }
 </head>
 <body>
 <div class="box">
-<div class="pill">نسخه پرو • چت، تصویر Gemini و ویدیو Kling 4.5</div>
+<div class="pill">نسخه پرو • چت، تصویر Gemini و ویدیو Kling</div>
 <h1>هوش مصنوعی آرین</h1>
-<p>دستیار هوشمند فارسی با قابلیت مقایسه چند تصویر، کدنویسی، استودیوی تصویر Gemini و ساخت ویدیو با Kling 4.5 Preview</p>
+<p>دستیار هوشمند فارسی با قابلیت مقایسه چند تصویر، کدنویسی، استودیوی تصویر Gemini و ساخت ویدیو با Kling</p>
 <form action="/do-login" method="POST">
 <input type="text" name="name" placeholder="نام و نام خانوادگی" required>
 <input type="text" name="phone" placeholder="شماره تلفن (مثلا 09123456789)" required>
@@ -603,7 +637,7 @@ button:hover { filter: brightness(1.08); }
 <div class="features">
 <div class="feat">رایگان: ۵/روز</div>
 <div class="feat">اشتراک: ۱۰/روز</div>
-<div class="feat">Kling 4.5 Video</div>
+<div class="feat">Kling Video</div>
 </div>
 <div class="note">با فعال‌سازی اشتراک ماهانه ۴۰۰,۰۰۰ تومان، وضعیت شما بلافاصله به «دارای اشتراک (۱۰/۱۰)» تغییر می‌کند.</div>
 </div>
@@ -960,8 +994,8 @@ APP_PAGE = """<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 __GOOGLE_META__
-<title>هوش مصنوعی آرین | چت، تصویر و ویدیو Kling 4.5</title>
-<meta name="description" content="چت هوشمند فارسی، تحلیل چند تصویر، استودیوی تصویر Gemini و استودیوی ویدیو Kling 4.5 Preview.">
+<title>هوش مصنوعی آرین | چت، تصویر و ویدیو Kling</title>
+<meta name="description" content="چت هوشمند فارسی، تحلیل چند تصویر، استودیوی تصویر Gemini و استودیوی ویدیو Kling.">
 <meta name="robots" content="index, follow">
 <style>
 :root {
@@ -1141,7 +1175,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 <ul class="menu-list">
 <li><button type="button" class="menu-item active" id="nav-chat"><span>چت هوشمند</span></button></li>
 <li><button type="button" class="menu-item" id="nav-image"><span>استودیوی تصویر</span></button></li>
-<li><button type="button" class="menu-item" id="nav-video"><span>استودیوی ویدیو (Kling 4.5)</span></button></li>
+<li><button type="button" class="menu-item" id="nav-video"><span>استودیوی ویدیو (Kling)</span></button></li>
 <li><button type="button" class="menu-item sub-highlight" id="nav-sub"><span>خرید اشتراک (۱۰ از ۱۰)</span></button></li>
 <div class="menu-divider"></div>
 <li><button type="button" class="menu-item" id="btn-export-txt"><span>خروجی متن گفتگو</span></button></li>
@@ -1250,7 +1284,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 <div class="image-studio">
 <div class="studio-card">
 <h2 style="margin-bottom:6px;font-size:19px;text-align:center;">استودیوی تولید تصویر Gemini (gemini-nano-banana-3)</h2>
-<p style="color:var(--text-muted);margin-bottom:13px;font-size:13px;text-align:center;">تولید مستقیم با کلید و مدل Gemini بدون Pollinations</p>
+<p style="color:var(--text-muted);margin-bottom:13px;font-size:13px;text-align:center;">پشتیبانی از google-genai Interactions + REST + SDK</p>
 <div class="prompt-row">
 <input type="text" id="img-prompt" placeholder="مثلاً: یک فضانورد ایرانی روی مریخ در غروب آفتاب...">
 <button type="button" class="secondary-pill-btn" id="btn-random-prompt">ایده تصادفی</button>
@@ -1308,8 +1342,8 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 <div id="video-tab" class="content-area">
 <div class="image-studio">
 <div class="studio-card">
-<h2 style="margin-bottom:6px;font-size:19px;text-align:center;">استودیوی ویدیو Kling 4.5 Preview</h2>
-<p style="color:var(--text-muted);margin-bottom:13px;font-size:13px;text-align:center;">ارسال درخواست مستقیم به <code>/text-to-video/kling-4.5-preview</code> با کلید <code>KLING_API_KEY</code></p>
+<h2 style="margin-bottom:6px;font-size:19px;text-align:center;">استودیوی ویدیو Kling</h2>
+<p style="color:var(--text-muted);margin-bottom:13px;font-size:13px;text-align:center;">مسیر قابل تنظیم از طریق <code>KLING_VIDEO_PATH</code> با کلید <code>KLING_API_KEY</code></p>
 <input type="text" id="vid-prompt" placeholder="مثلاً: Close-up: A single drop of water falls from the tip...">
 <div class="studio-options-row">
 <label for="vid-duration">مدت زمان:</label>
@@ -1325,7 +1359,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 </select>
 </div>
 <div class="studio-btn-row">
-<button type="button" class="studio-btn" id="btn-make-video">ساخت ویدیو با Kling 4.5</button>
+<button type="button" class="studio-btn" id="btn-make-video">ساخت ویدیو با Kling</button>
 <button type="button" class="diag-btn" id="btn-diag-video">عیب‌یابی Kling</button>
 </div>
 <div id="vid-diag-box" class="diag-box"></div>
@@ -1564,7 +1598,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
       byId("current-title").textContent = "استودیوی رندر تصویر Gemini";
     } else if (name === "video") {
       byId("video-tab").classList.add("active"); byId("nav-video").classList.add("active");
-      byId("current-title").textContent = "استودیوی ویدیو Kling 4.5 Preview";
+      byId("current-title").textContent = "استودیوی ویدیو Kling";
     } else if (name === "sub") {
       byId("sub-tab").classList.add("active"); byId("nav-sub").classList.add("active");
       byId("current-title").textContent = "خرید اشتراک و ارتقای سقف پیام";
@@ -1919,7 +1953,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
   onClick("btn-diag-video", function() {
     var box = byId("vid-diag-box");
     box.style.display = "block";
-    box.textContent = "Checking Kling 4.5 config...";
+    box.textContent = "Checking Kling config...";
     fetch("/api/video/diag")
       .then(function(r) { return r.json(); })
       .then(function(d) { box.textContent = JSON.stringify(d, null, 2); })
@@ -1932,7 +1966,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
     var dur = parseInt((byId("vid-duration") || {}).value || "5", 10) || 5;
     var rat = String((byId("vid-ratio") || {}).value || "16:9");
     var res = byId("video-result");
-    res.innerHTML = "<p style='color:var(--text-muted);'>در حال ارسال درخواست به Kling 4.5 Preview...</p>";
+    res.innerHTML = "<p style='color:var(--text-muted);'>در حال ارسال درخواست به Kling...</p>";
 
     fetch("/api/video", {
       method: "POST",
@@ -1948,7 +1982,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
       var html = "";
       if (d.video_url) {
         html += '<div class="img-card-item"><video src="' + escapeHtml(d.video_url) + '" controls style="width:100%;border-radius:10px;"></video>' +
-                '<div class="img-card-actions"><a class="download-img-btn" href="' + escapeHtml(d.video_url) + '" download="kling-4.5.mp4">دانلود ویدیو</a></div></div>';
+                '<div class="img-card-actions"><a class="download-img-btn" href="' + escapeHtml(d.video_url) + '" download="kling.mp4">دانلود ویدیو</a></div></div>';
       }
       if (d.task_id) {
         html += '<div style="margin-top:10px;color:#34d399;font-size:13px;">تسک ثبت شد. Task ID: <code dir="ltr">' + escapeHtml(d.task_id) + '</code></div>';
@@ -1957,7 +1991,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
         html += '<pre class="diag-box" style="display:block;">' + escapeHtml(JSON.stringify(d.raw, null, 2)) + '</pre>';
       }
       res.innerHTML = html;
-      showToast("درخواست Kling 4.5 ثبت شد");
+      showToast("درخواست Kling ثبت شد");
     })
     .catch(function() {
       res.innerHTML = "<p style='color:#f87171;'>خطا در ارتباط با سرور.</p>";
@@ -2470,6 +2504,7 @@ def image_diag():
         "status": "ok",
         "image_keys_count": len(img_keys) if has_key else 0,
         "configured_image_model": GEMINI_IMAGE_MODEL,
+        "interactions_sdk_available": genai_new is not None,
         "timeout_seconds": IMAGE_REQUEST_TIMEOUT,
         "candidates": list(dict.fromkeys([m for m in GEMINI_IMAGE_CANDIDATES if m])),
         "env_sources_present": {
@@ -2574,11 +2609,11 @@ def generate_video():
 
         result, err = create_kling_video_task(base_prompt, duration=duration, aspect_ratio=aspect_ratio)
         if err or not result:
-            return jsonify({"status": "error", "message": err or "خطا در ارتباط با Kling 4.5"})
+            return jsonify({"status": "error", "message": err or "خطا در ارتباط با Kling"})
 
         return jsonify({
             "status": "success",
-            "model": "kling-4.5-preview",
+            "model": KLING_VIDEO_PATH.split("/")[-1],
             "video_url": result.get("video_url"),
             "task_id": result.get("task_id"),
             "raw": result.get("raw"),
