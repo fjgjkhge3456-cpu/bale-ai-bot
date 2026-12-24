@@ -474,7 +474,8 @@ def get_user_quota_info(cursor, phone, name="کاربر"):
         "price": SUBSCRIPTION_PRICE,
         "card_number": CARD_NUMBER,
         "rubika_id": RUBIKA_ID,
-    }LOGIN_PAGE = """<!DOCTYPE html>
+    }
+    LOGIN_PAGE = """<!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="UTF-8">
