@@ -445,7 +445,7 @@ def _pptx_style_run(run, size=14, bold=False, color=(20, 20, 20)):
 
 
 def _pptx_add_rect(slide, left, top, width, height, fill_rgb, border_rgb=None, rounded=False):
-    shape_type = 5 if rounded else 1  # MSO_SHAPE.ROUNDED_RECTANGLE : RECTANGLE
+    shape_type = 5 if rounded else 1
     shp = slide.shapes.add_shape(shape_type, left, top, width, height)
     shp.fill.solid()
     shp.fill.fore_color.rgb = RGBColor(*fill_rgb)
@@ -820,7 +820,465 @@ def generate_deck_in_batches(topic, total_slides, source_content=""):
     return normalize_deck_slides(deck, target_count=total_slides, title=topic)
 
 
-def get_user_
+def get_user_quota_info(cursor, phone, name="کاربر"):
+    now_date = today_str()
+    now_ts = str(datetime.datetime.now())
+    cursor.execute(
+        "SELECT name, text_count, image_count, is_vip, vip_expires, daily_date, daily_used, is_blocked FROM users WHERE phone = ?",
+        (phone,),
+    )
+    row = cursor.fetchone()
+    if not row:
+        cursor.execute(
+            """
+            INSERT INTO users (phone, name, text_count, image_count, last_login, is_vip, vip_expires, daily_date, daily_used, is_blocked)
+            VALUES (?, ?, 0, 0, ?, 0, '', ?, 0, 0)
+            """,
+            (phone, name, now_ts, now_date),
+        )
+        text_count = image_count = is_vip = daily_used = is_blocked = 0
+        vip_expires = ""
+    else:
+        db_name, text_count, image_count, is_vip, vip_expires, daily_date, daily_used, is_blocked = row
+        if name and name != "کاربر" and name != db_name:
+            cursor.execute("UPDATE users SET name = ?, last_login = ? WHERE phone = ?", (name, now_ts, phone))
+        else:
+            cursor.execute("UPDATE users SET last_login = ? WHERE phone = ?", (now_ts, phone))
+        text_count = text_count or 0
+        image_count = image_count or 0
+        is_vip = int(is_vip or 0)
+        vip_expires = vip_expires or ""
+        daily_used = int(daily_used or 0)
+        is_blocked = int(is_blocked or 0)
+        if is_vip == 1 and vip_expires:
+            try:
+                if datetime.date.today() > datetime.date.fromisoformat(vip_expires):
+                    is_vip = 0
+                    vip_expires = ""
+                    cursor.execute("UPDATE users SET is_vip = 0, vip_expires = '' WHERE phone = ?", (phone,))
+            except Exception:
+                pass
+        if daily_date != now_date:
+            daily_used = 0
+            cursor.execute("UPDATE users SET daily_date = ?, daily_used = 0 WHERE phone = ?", (now_date, phone))
+
+    daily_limit = VIP_DAILY_LIMIT if is_vip == 1 else FREE_DAILY_LIMIT
+    remaining = 0 if is_blocked == 1 else max(0, daily_limit - daily_used)
+    return {
+        "name": name,
+        "text_count": text_count,
+        "image_count": image_count,
+        "is_vip": is_vip == 1,
+        "plan_label": "دارای اشتراک" if is_vip == 1 else "طرح رایگان",
+        "vip_expires": vip_expires,
+        "daily_limit": daily_limit,
+        "daily_used": daily_used,
+        "remaining": remaining,
+        "is_blocked": is_blocked == 1,
+        "price": SUBSCRIPTION_PRICE,
+        "card_number": CARD_NUMBER,
+        "rubika_id": RUBIKA_ID,
+    }
+
+
+LOGIN_PAGE = """<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+__GOOGLE_META__
+<title>هوش مصنوعی آرین | چت، تصویر و ویدیو Kling 3.0 Turbo</title>
+<meta name="description" content="سامانه هوش مصنوعی آرین برای چت هوشمند فارسی، تولید تصویر و ساخت ویدیو با Kling 3.0 Turbo.">
+<meta name="robots" content="index, follow">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; font-family: Tahoma, 'Segoe UI', sans-serif; }
+body {
+  background: radial-gradient(circle at top right, rgba(99,102,241,0.22), transparent 45%),
+              radial-gradient(circle at bottom left, rgba(16,185,129,0.14), transparent 45%),
+              #070b14;
+  color: #f8fafc; min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 16px;
+}
+.box {
+  background: rgba(21, 30, 50, 0.92); backdrop-filter: blur(14px);
+  border: 1px solid rgba(148, 163, 184, 0.18); border-radius: 24px;
+  padding: 34px 26px; width: 100%; max-width: 430px; text-align: center;
+  box-shadow: 0 24px 60px rgba(0,0,0,0.55);
+}
+.pill { display: inline-block; background: rgba(99,102,241,0.18); border: 1px solid rgba(129,140,248,0.35); color: #c7d2fe; padding: 4px 12px; border-radius: 999px; font-size: 11.5px; margin-bottom: 12px; }
+h1 { font-size: 22px; margin-bottom: 8px; }
+p { color: #94a3b8; font-size: 13px; margin-bottom: 20px; line-height: 1.75; }
+input { width: 100%; padding: 13px 14px; margin-bottom: 11px; background: #0c1220; border: 1px solid #25324b; border-radius: 13px; color: #f8fafc; font-size: 14px; outline: none; transition: 0.2s; }
+input:focus { border-color: #6366f1; box-shadow: 0 0 0 3px rgba(99,102,241,0.2); }
+button { width: 100%; padding: 13.5px; margin-top: 6px; background: linear-gradient(135deg, #6366f1, #4f46e5); color: #fff; border: none; border-radius: 13px; font-size: 15px; font-weight: bold; cursor: pointer; }
+button:hover { filter: brightness(1.08); }
+.features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 18px; }
+.feat { background: rgba(13,19,34,0.8); border: 1px solid #1e293b; border-radius: 12px; padding: 9px 6px; font-size: 11px; color: #cbd5e1; }
+.note { margin-top: 14px; font-size: 12px; color: #94a3b8; line-height: 1.7; }
+</style>
+</head>
+<body>
+<div class="box">
+<div class="pill">نسخه پرو • Gemini 3.1 Flash Lite &amp; Kling 3.0 Turbo</div>
+<h1>هوش مصنوعی آرین</h1>
+<p>دستیار هوشمند فارسی با قابلیت مقایسه چند تصویر، کدنویسی، استودیوی تصویر Gemini، خروجی فایل و ساخت ویدیو با Kling 3.0 Turbo</p>
+<form action="/do-login" method="POST">
+<input type="text" name="name" placeholder="نام و نام خانوادگی" required>
+<input type="text" name="phone" placeholder="شماره تلفن (مثلا 09123456789)" required>
+<button type="submit">ورود به سامانه هوش مصنوعی</button>
+</form>
+<div class="features">
+<div class="feat">رایگان: ۵/روز</div>
+<div class="feat">اشتراک: ۱۰/روز</div>
+<div class="feat">Word/Excel/PPT/PDF</div>
+</div>
+<div class="note">با فعال‌سازی اشتراک ماهانه ۴۰۰,۰۰۰ تومان، وضعیت شما بلافاصله به «دارای اشتراک (۱۰/۱۰)» تغییر می‌کند.</div>
+</div>
+</body>
+</html>"""
+
+
+ADMIN_LOCK_PAGE = """<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>ورود به پنل مدیریت</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; font-family: Tahoma, sans-serif; }
+body { background: #070b14; color: #f8fafc; min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 16px; }
+.card { background: #131c30; border: 1px solid #26334d; border-radius: 20px; padding: 30px 24px; width: 100%; max-width: 380px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.5); }
+h1 { font-size: 19px; margin-bottom: 8px; }
+p { color: #94a3b8; font-size: 12.5px; margin-bottom: 18px; line-height: 1.7; }
+input { width: 100%; padding: 12px 14px; background: #0b111e; border: 1px solid #26334d; border-radius: 12px; color: #fff; font-size: 14px; margin-bottom: 12px; outline: none; text-align: center; letter-spacing: 3px; }
+input:focus { border-color: #6366f1; }
+button { width: 100%; padding: 12px; background: linear-gradient(135deg, #6366f1, #4f46e5); color: #fff; border: none; border-radius: 12px; font-weight: bold; font-size: 14px; cursor: pointer; }
+.err { color: #f87171; font-size: 12.5px; margin-top: 10px; min-height: 18px; }
+</style>
+</head>
+<body>
+<div class="card">
+<h1>احراز هویت پنل مدیریت</h1>
+<p>برای ورود به پنل مدیریت اشتراک (<code>/admin1</code>)، رمز عبور را وارد کنید.</p>
+<input type="password" id="pin-input" placeholder="رمز عبور" autofocus>
+<button type="button" id="btn-unlock">ورود به پنل</button>
+<div class="err" id="err-msg">__ERR_MSG__</div>
+</div>
+<script>
+(function() {
+  function submitPin() {
+    var pin = String(document.getElementById("pin-input").value || "").trim();
+    var err = document.getElementById("err-msg");
+    if (!pin) { err.textContent = "رمز عبور را وارد کنید."; return; }
+    fetch("/admin1/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin: pin })
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      if (d && d.status === "success") {
+        window.location.href = "/admin1";
+      } else {
+        err.textContent = (d && d.message) || "رمز اشتباه است.";
+      }
+    })
+    .catch(function() { err.textContent = "خطا در ارتباط با سرور."; });
+  }
+  document.getElementById("btn-unlock").addEventListener("click", submitPin);
+  document.getElementById("pin-input").addEventListener("keydown", function(e) {
+    if (e.key === "Enter") submitPin();
+  });
+})();
+</script>
+</body>
+</html>"""
+
+
+ADMIN_PAGE = """<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>پنل مدیریت اشتراک آرین (admin1)</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; font-family: Tahoma, sans-serif; }
+body { background: #070b14; color: #f8fafc; min-height: 100vh; padding: 20px; }
+.wrap { max-width: 1120px; margin: 0 auto; }
+.card { background: #131c30; border: 1px solid #23304a; border-radius: 18px; padding: 18px; margin-bottom: 16px; }
+h1 { font-size: 20px; margin-bottom: 5px; }
+h2 { font-size: 15.5px; margin-bottom: 12px; }
+p.sub { color: #94a3b8; font-size: 12.5px; }
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.kpi { background: #131c30; border: 1px solid #23304a; border-radius: 14px; padding: 14px; }
+.kpi span { color: #94a3b8; font-size: 12px; display: block; }
+.kpi strong { font-size: 20px; margin-top: 4px; display: block; color: #c7d2fe; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+input, select { padding: 10px 12px; background: #0b111e; border: 1px solid #23304a; border-radius: 10px; color: #f8fafc; font-size: 13px; outline: none; }
+button { padding: 9px 13px; border: none; border-radius: 10px; font-weight: bold; font-size: 12px; cursor: pointer; color: #fff; background: #6366f1; }
+button.green { background: #10b981; }
+button.red { background: #ef4444; }
+button.amber { background: #d97706; }
+button.gray { background: #334155; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+th, td { border-bottom: 1px solid #23304a; padding: 10px 8px; text-align: right; }
+th { color: #94a3b8; font-weight: bold; }
+.badge-vip { background: rgba(16, 185, 129, 0.2); color: #34d399; padding: 3px 8px; border-radius: 8px; }
+.badge-free { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; padding: 3px 8px; border-radius: 8px; }
+.badge-blk { background: rgba(239, 68, 68, 0.2); color: #f87171; padding: 3px 8px; border-radius: 8px; }
+.msg { margin-top: 10px; font-size: 13px; color: #34d399; }
+.act-group { display: flex; gap: 5px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+      <div>
+        <h1>پنل مدیریت و ارتقای اشتراک آرین</h1>
+        <p class="sub">فعال‌سازی اشتراک ماهانه ۴۰۰,۰۰۰ تومان (۱۰/۱۰ پیام در روز) پس از تایید رسید در روبیکا</p>
+      </div>
+      <div class="row">
+        <button type="button" class="gray" id="btn-load">بروزرسانی</button>
+        <button type="button" class="red" id="btn-lock">خروج از پنل</button>
+        <a href="/app" style="color:#93c5fd;font-size:13px;text-decoration:none;">بازگشت به اپ</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi"><span>کل کاربران</span><strong id="kpi-users">0</strong></div>
+    <div class="kpi"><span>کاربران دارای اشتراک</span><strong id="kpi-vip">0</strong></div>
+    <div class="kpi"><span>درخواست‌های در انتظار</span><strong id="kpi-pending">0</strong></div>
+    <div class="kpi"><span>کاربران مسدود</span><strong id="kpi-blocked">0</strong></div>
+  </div>
+
+  <div class="card">
+    <h2>ارتقا یا تغییر سریع وضعیت کاربر</h2>
+    <div class="row">
+      <input type="text" id="target-phone" placeholder="شماره تلفن کاربر (مثلا 09185599183)">
+      <input type="text" id="target-name" placeholder="نام کاربر (اختیاری)">
+      <input type="number" id="target-days" value="30" min="1" max="365" style="width:95px;">
+      <button type="button" class="green" id="btn-grant-vip">فعال‌سازی اشتراک (۱۰/۱۰)</button>
+      <button type="button" class="red" id="btn-revoke-vip">تبدیل به رایگان (۵/۵)</button>
+    </div>
+    <div class="msg" id="admin-msg"></div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px;">
+      <h2 style="margin:0;">لیست کاربران</h2>
+      <div class="row">
+        <input type="text" id="user-filter" placeholder="جستجو با شماره یا نام...">
+        <select id="user-status-filter">
+          <option value="all">همه وضعیت‌ها</option>
+          <option value="vip">دارای اشتراک</option>
+          <option value="free">طرح رایگان</option>
+          <option value="blocked">مسدود</option>
+        </select>
+      </div>
+    </div>
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th>شماره تلفن</th>
+            <th>نام</th>
+            <th>وضعیت</th>
+            <th>انقضا</th>
+            <th>سهمیه امروز</th>
+            <th>کل پیام‌ها</th>
+            <th>عملیات</th>
+          </tr>
+        </thead>
+        <tbody id="users-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>درخواست‌های خرید اشتراک</h2>
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th>شناسه</th>
+            <th>شماره تلفن</th>
+            <th>نام</th>
+            <th>توضیح</th>
+            <th>زمان</th>
+            <th>وضعیت</th>
+            <th>عملیات</th>
+          </tr>
+        </thead>
+        <tbody id="reqs-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  var allUsers = [];
+  function byId(id) { return document.getElementById(id); }
+  function showAdminMsg(text, isErr) {
+    var el = byId("admin-msg");
+    el.style.color = isErr ? "#f87171" : "#34d399";
+    el.textContent = text;
+  }
+  function callAdmin(url, payload, onOk) {
+    fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {})
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      if (!d || d.status !== "success") {
+        showAdminMsg((d && d.message) || "خطا در انجام عملیات", true);
+        return;
+      }
+      if (onOk) onOk(d);
+    })
+    .catch(function() { showAdminMsg("خطا در ارتباط با سرور", true); });
+  }
+
+  function renderUsers() {
+    var q = String((byId("user-filter") || {}).value || "").trim().toLowerCase();
+    var st = String((byId("user-status-filter") || {}).value || "all");
+    var ut = byId("users-tbody");
+    ut.innerHTML = "";
+    allUsers.forEach(function(u) {
+      var matchQ = !q || String(u.phone).toLowerCase().indexOf(q) !== -1 || String(u.name).toLowerCase().indexOf(q) !== -1;
+      var matchSt = st === "all"
+        || (st === "blocked" && u.is_blocked)
+        || (st === "vip" && !u.is_blocked && u.is_vip)
+        || (st === "free" && !u.is_blocked && !u.is_vip);
+      if (!matchQ || !matchSt) return;
+
+      var tr = document.createElement("tr");
+      var lim = u.is_vip ? 10 : 5;
+      var rem = u.is_blocked ? 0 : Math.max(0, lim - u.daily_used);
+      var badge = u.is_blocked
+        ? '<span class="badge-blk">مسدود</span>'
+        : (u.is_vip ? '<span class="badge-vip">دارای اشتراک</span>' : '<span class="badge-free">طرح رایگان</span>');
+      tr.innerHTML =
+        '<td>' + u.phone + '</td><td>' + u.name + '</td><td>' + badge + '</td>' +
+        '<td>' + (u.vip_expires || "-") + '</td><td>' + rem + ' از ' + lim + '</td>' +
+        '<td>' + u.text_count + '</td><td><div class="act-group"></div></td>';
+      var grp = tr.querySelector(".act-group");
+
+      var bVip = document.createElement("button");
+      bVip.type = "button"; bVip.className = "green"; bVip.textContent = "اشتراک 30 روزه";
+      bVip.addEventListener("click", function() {
+        callAdmin("/api/admin/set_vip", { phone: u.phone, name: u.name, is_vip: 1, days: 30, reset_daily: 1 }, function(res) {
+          showAdminMsg(res.message, false); loadAll();
+        });
+      });
+      grp.appendChild(bVip);
+
+      if (u.is_vip) {
+        var bFree = document.createElement("button");
+        bFree.type = "button"; bFree.className = "gray"; bFree.textContent = "رایگان";
+        bFree.addEventListener("click", function() {
+          callAdmin("/api/admin/set_vip", { phone: u.phone, name: u.name, is_vip: 0, days: 0 }, function(res) {
+            showAdminMsg(res.message, false); loadAll();
+          });
+        });
+        grp.appendChild(bFree);
+      }
+
+      var bReset = document.createElement("button");
+      bReset.type = "button"; bReset.className = "amber"; bReset.textContent = "ریست امروز";
+      bReset.addEventListener("click", function() {
+        callAdmin("/api/admin/reset_daily", { phone: u.phone }, function(res) {
+          showAdminMsg(res.message, false); loadAll();
+        });
+      });
+      grp.appendChild(bReset);
+
+      var bBlk = document.createElement("button");
+      bBlk.type = "button"; bBlk.className = "red"; bBlk.textContent = u.is_blocked ? "رفع مسدودیت" : "مسدود";
+      bBlk.addEventListener("click", function() {
+        callAdmin("/api/admin/toggle_block", { phone: u.phone, block: u.is_blocked ? 0 : 1 }, function(res) {
+          showAdminMsg(res.message, false); loadAll();
+        });
+      });
+      grp.appendChild(bBlk);
+      ut.appendChild(tr);
+    });
+  }
+
+  function loadAll() {
+    callAdmin("/api/admin/dashboard", {}, function(d) {
+      showAdminMsg("اطلاعات بروزرسانی شد", false);
+      allUsers = d.users || [];
+      var reqs = d.requests || [];
+      byId("kpi-users").textContent = String(allUsers.length);
+      byId("kpi-vip").textContent = String(allUsers.filter(function(x){return x.is_vip && !x.is_blocked;}).length);
+      byId("kpi-blocked").textContent = String(allUsers.filter(function(x){return x.is_blocked;}).length);
+      byId("kpi-pending").textContent = String(reqs.filter(function(x){return x.status === "pending";}).length);
+      renderUsers();
+
+      var rt = byId("reqs-tbody");
+      rt.innerHTML = "";
+      reqs.forEach(function(req) {
+        var tr = document.createElement("tr");
+        tr.innerHTML =
+          '<td>' + req.id + '</td><td>' + req.phone + '</td><td>' + req.name + '</td>' +
+          '<td>' + (req.tracking_note || "-") + '</td><td>' + req.created_at + '</td>' +
+          '<td>' + req.status + '</td><td><div class="act-group"></div></td>';
+        var grp = tr.querySelector(".act-group");
+        var bOk = document.createElement("button");
+        bOk.type = "button"; bOk.className = "green"; bOk.textContent = "تایید (10/10)";
+        bOk.addEventListener("click", function() {
+          callAdmin("/api/admin/set_vip", { phone: req.phone, name: req.name, is_vip: 1, days: 30, req_id: req.id, reset_daily: 1 }, function(res) {
+            showAdminMsg(res.message, false); loadAll();
+          });
+        });
+        var bNo = document.createElement("button");
+        bNo.type = "button"; bNo.className = "red"; bNo.textContent = "رد";
+        bNo.addEventListener("click", function() {
+          callAdmin("/api/admin/reject_request", { req_id: req.id }, function(res) {
+            showAdminMsg(res.message, false); loadAll();
+          });
+        });
+        grp.appendChild(bOk); grp.appendChild(bNo);
+        rt.appendChild(tr);
+      });
+    });
+  }
+
+  byId("user-filter").addEventListener("input", renderUsers);
+  byId("user-status-filter").addEventListener("change", renderUsers);
+  byId("btn-load").addEventListener("click", loadAll);
+  byId("btn-lock").addEventListener("click", function() {
+    fetch("/admin1/logout", { method: "POST" }).then(function() { window.location.href = "/admin1"; });
+  });
+  byId("btn-grant-vip").addEventListener("click", function() {
+    callAdmin("/api/admin/set_vip", {
+      phone: String(byId("target-phone").value || "").trim(),
+      name: String(byId("target-name").value || "").trim(),
+      is_vip: 1,
+      days: parseInt(byId("target-days").value || "30", 10) || 30,
+      reset_daily: 1
+    }, function(res) { showAdminMsg(res.message, false); loadAll(); });
+  });
+  byId("btn-revoke-vip").addEventListener("click", function() {
+    callAdmin("/api/admin/set_vip", {
+      phone: String(byId("target-phone").value || "").trim(),
+      name: String(byId("target-name").value || "").trim(),
+      is_vip: 0,
+      days: 0
+    }, function(res) { showAdminMsg(res.message, false); loadAll(); });
+  });
+  loadAll();
+})();
+</script>
+</body>
+</html>"""
+
 
 APP_PAGE = """<!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -1795,315 +2253,4 @@ def api_history_save():
 @app.route("/api/history/clear", methods=["POST"])
 def api_history_clear():
     data = request.json or {}
-    phone = (data.get("phone") or "").strip() or "09000000000"
-    sid = (data.get("session_id") or "default").strip()
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute("DELETE FROM chat_history WHERE phone = ? AND session_id = ?", (phone, sid))
-    conn.commit()
-    conn.close()
-    return jsonify({"status": "success"})
-
-
-@app.route("/api/export-file", methods=["POST"])
-def api_export_file():
-    data = request.get_json(silent=True) or {}
-    fmt = (data.get("format") or "docx").lower().strip()
-    title = (data.get("title") or "پاسخ هوش مصنوعی آرین").strip()
-    content = data.get("content") or ""
-    theme = (data.get("theme") or "forest").strip()
-
-    buf = io.BytesIO()
-
-    if fmt == "docx":
-        doc = Document()
-        doc.add_heading(title, level=1)
-        for line in str(content).splitlines():
-            if line.strip():
-                doc.add_paragraph(line)
-        doc.save(buf)
-        buf.seek(0)
-        return send_file(
-            buf,
-            as_attachment=True,
-            download_name="arian-output.docx",
-            mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        )
-
-    if fmt == "xlsx":
-        wb = Workbook()
-        ws = wb.active
-        ws.title = "Sheet1"
-        try:
-            parsed = json.loads(content) if isinstance(content, str) else content
-            headers = parsed.get("headers") or ["مورد", "توضیح"]
-            rows = parsed.get("rows") or []
-            ws.append(headers)
-            for r in rows:
-                ws.append(r if isinstance(r, list) else [str(r)])
-        except Exception:
-            ws.append(["متن"])
-            for line in str(content).splitlines():
-                if line.strip():
-                    ws.append([line])
-        wb.save(buf)
-        buf.seek(0)
-        return send_file(
-            buf,
-            as_attachment=True,
-            download_name="arian-output.xlsx",
-            mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        )
-
-    if fmt == "pptx":
-        deck_data = None
-        try:
-            parsed = json.loads(content) if isinstance(content, str) else content
-            if isinstance(parsed, dict) and parsed.get("slides"):
-                deck_data = normalize_deck_slides(parsed, target_count=min(30, max(5, len(parsed["slides"]))), title=title)
-        except Exception:
-            deck_data = None
-
-        if deck_data is None:
-            slide_count = max(5, min(30, int(data.get("slides") or 10)))
-            deck_data = generate_deck_in_batches(title, slide_count, source_content=content)
-
-        build_rich_pptx(deck_data, buf, theme_name=theme)
-        return send_file(
-            buf,
-            as_attachment=True,
-            download_name="arian-output.pptx",
-            mimetype="application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        )
-
-    if fmt == "pdf":
-        c = canvas.Canvas(buf)
-        y = 800
-        c.drawString(50, y, title[:80])
-        y -= 30
-        for line in str(content).splitlines():
-            if y < 60:
-                c.showPage()
-                y = 800
-            c.drawString(50, y, line[:100])
-            y -= 20
-        c.save()
-        buf.seek(0)
-        return send_file(buf, as_attachment=True, download_name="arian-output.pdf", mimetype="application/pdf")
-
-    return jsonify({"status": "error", "message": "فرمت پشتیبانی نمی‌شود."}), 400
-
-
-@app.route("/api/generate-pptx", methods=["POST"])
-def api_generate_pptx():
-    data = request.get_json(silent=True) or {}
-    topic = (data.get("topic") or "").strip()
-    slide_count = max(5, min(30, int(data.get("slides") or 10)))
-    theme = (data.get("theme") or "forest").strip()
-    if not topic:
-        return jsonify({"status": "error", "message": "موضوع ارائه وارد نشده است."}), 400
-
-    deck_data = generate_deck_in_batches(topic, slide_count)
-    buf = io.BytesIO()
-    build_rich_pptx(deck_data, buf, theme_name=theme)
-    return send_file(
-        buf,
-        as_attachment=True,
-        download_name="arian-presentation.pptx",
-        mimetype="application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    )
-
-
-@app.route("/api/admin/dashboard", methods=["POST"])
-def admin_dashboard():
-    if not is_admin_authenticated(request):
-        return jsonify({"status": "error", "message": "دسترسی غیرمجاز"}), 401
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute("SELECT phone, name, text_count, image_count, is_vip, vip_expires, daily_used, is_blocked FROM users ORDER BY last_login DESC")
-    users = [
-        {"phone": r[0], "name": r[1] or "کاربر", "text_count": r[2] or 0, "image_count": r[3] or 0, "is_vip": int(r[4] or 0), "vip_expires": r[5] or "", "daily_used": r[6] or 0, "is_blocked": int(r[7] or 0)}
-        for r in cursor.fetchall()
-    ]
-    cursor.execute("SELECT id, phone, name, tracking_note, created_at, status FROM subscription_requests ORDER BY id DESC")
-    reqs = [{"id": r[0], "phone": r[1], "name": r[2], "tracking_note": r[3], "created_at": r[4], "status": r[5]} for r in cursor.fetchall()]
-    conn.close()
-    return jsonify({"status": "success", "users": users, "requests": reqs})
-
-
-@app.route("/api/admin/set_vip", methods=["POST"])
-def admin_set_vip():
-    if not is_admin_authenticated(request):
-        return jsonify({"status": "error", "message": "دسترسی غیرمجاز"}), 401
-    data = request.json or {}
-    phone = str(data.get("phone") or "").strip()
-    name = str(data.get("name") or "کاربر").strip()
-    is_vip = 1 if int(data.get("is_vip") or 0) == 1 else 0
-    days = max(1, min(365, int(data.get("days") or 30))) if is_vip else 0
-    exp_date = (datetime.date.today() + datetime.timedelta(days=days)).isoformat() if is_vip else ""
-    conn = get_db()
-    cursor = conn.cursor()
-    get_user_quota_info(cursor, phone, name)
-    if data.get("reset_daily"):
-        cursor.execute("UPDATE users SET is_vip = ?, vip_expires = ?, daily_date = ?, daily_used = 0 WHERE phone = ?", (is_vip, exp_date, today_str(), phone))
-    else:
-        cursor.execute("UPDATE users SET is_vip = ?, vip_expires = ? WHERE phone = ?", (is_vip, exp_date, phone))
-    if data.get("req_id"):
-        cursor.execute("UPDATE subscription_requests SET status = 'approved' WHERE id = ?", (int(data.get("req_id")),))
-    conn.commit()
-    conn.close()
-    return jsonify({"status": "success", "message": "وضعیت اشتراک بروزرسانی شد."})
-
-
-@app.route("/api/admin/reset_daily", methods=["POST"])
-def admin_reset_daily():
-    if not is_admin_authenticated(request):
-        return jsonify({"status": "error", "message": "دسترسی غیرمجاز"}), 401
-    phone = str((request.json or {}).get("phone") or "").strip()
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute("UPDATE users SET daily_date = ?, daily_used = 0 WHERE phone = ?", (today_str(), phone))
-    conn.commit()
-    conn.close()
-    return jsonify({"status": "success", "message": "سهمیه امروز ریست شد."})
-
-
-@app.route("/api/admin/toggle_block", methods=["POST"])
-def admin_toggle_block():
-    if not is_admin_authenticated(request):
-        return jsonify({"status": "error", "message": "دسترسی غیرمجاز"}), 401
-    data = request.json or {}
-    phone = str(data.get("phone") or "").strip()
-    blk = 1 if int(data.get("block") or 0) == 1 else 0
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute("UPDATE users SET is_blocked = ? WHERE phone = ?", (blk, phone))
-    conn.commit()
-    conn.close()
-    return jsonify({"status": "success", "message": "وضعیت مسدودیت تغییر کرد."})
-
-
-@app.route("/api/admin/reject_request", methods=["POST"])
-def admin_reject_request():
-    if not is_admin_authenticated(request):
-        return jsonify({"status": "error", "message": "دسترسی غیرمجاز"}), 401
-    req_id = int((request.json or {}).get("req_id") or 0)
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute("UPDATE subscription_requests SET status = 'rejected' WHERE id = ?", (req_id,))
-    conn.commit()
-    conn.close()
-    return jsonify({"status": "success", "message": "درخواست رد شد."})
-
-
-@app.route("/api/subscription/request", methods=["POST"])
-def subscription_request():
-    data = request.json or {}
-    phone = (data.get("phone") or "").strip() or "09000000000"
-    name = (data.get("name") or "").strip() or "کاربر"
-    note = (data.get("note") or "").strip()[:120]
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute("INSERT INTO subscription_requests (phone, name, tracking_note, created_at, status) VALUES (?, ?, ?, ?, 'pending')", (phone, name, note, str(datetime.datetime.now())))
-    conn.commit()
-    conn.close()
-    return jsonify({"status": "success"})
-
-
-@app.route("/api/chat", methods=["POST"])
-def chat_api():
-    data = request.json or {}
-    phone = (data.get("phone") or "").strip() or "09000000000"
-    name = (data.get("name") or "").strip() or "کاربر"
-    sid = (data.get("session_id") or "default").strip()
-    message = (data.get("message") or "").strip()
-    engine = (data.get("engine") or "flash_lite_31").strip()
-    pil_images = []
-    for src in (data.get("images") or [])[:4]:
-        if isinstance(src, str) and "," in src:
-            try:
-                raw = base64.b64decode(src.split(",", 1)[1])
-                pil_images.append(Image.open(io.BytesIO(raw)).convert("RGB"))
-            except Exception:
-                pass
-    conn = get_db()
-    cursor = conn.cursor()
-    quota = get_user_quota_info(cursor, phone, name)
-    if quota["is_blocked"] or quota["remaining"] <= 0:
-        conn.close()
-        return jsonify({"status": "error", "message": "سقف امروز تمام شد یا حساب مسدود است.", "quota": quota})
-    cursor.execute("SELECT role, content FROM chat_history WHERE phone = ? AND session_id = ? ORDER BY id DESC LIMIT 8", (phone, sid))
-    hist = [{"role": r[0], "parts": [r[1]]} for r in reversed(cursor.fetchall())]
-    reply = call_gemini_chat_by_engine(
-        engine, hist, message, pil_images=pil_images, mode=data.get("mode") or "general",
-        temperature=float(data.get("temperature") or 0.7), max_tokens=int(data.get("max_tokens") or 2048),
-        custom_prompt=data.get("custom_prompt") or "", lang=data.get("lang") or "fa"
-    )
-    cursor.execute("UPDATE users SET text_count = text_count + 1, daily_date = ?, daily_used = ? WHERE phone = ?", (today_str(), quota["daily_used"] + 1, phone))
-    updated_quota = get_user_quota_info(cursor, phone, name)
-    conn.commit()
-    conn.close()
-    return jsonify({"status": "success", "reply": reply, "engine": engine, "quota": updated_quota})
-
-
-@app.route("/api/image/diag")
-def image_diag():
-    return jsonify({
-        "status": "ok",
-        "chat_model": GEMINI_CHAT_MODEL,
-        "bale_active_models_cached": get_bale_style_active_models(),
-        "image_model": GEMINI_IMAGE_MODEL,
-        "sdk_available": genai_new is not None,
-        "gemini_image_keys": len(get_image_api_keys()),
-    })
-
-
-@app.route("/api/image", methods=["POST"])
-def generate_image():
-    data = request.get_json(silent=True) or {}
-    prompt = (data.get("prompt") or "").strip()
-    if not prompt:
-        return jsonify({"status": "error", "message": "متن توضیح تصویر خالی است."}), 400
-    parts = [prompt]
-    if data.get("style"):
-        parts.append(str(data.get("style")).strip())
-    if data.get("filter"):
-        parts.append(str(data.get("filter")).strip())
-    if data.get("negative_prompt"):
-        parts.append("avoid: " + str(data.get("negative_prompt")).strip())
-    full_prompt = ", ".join(parts)
-    aspect_ratio = (data.get("aspect_ratio") or "1:1").strip()
-    image_size = (data.get("image_size") or "1K").strip()
-    count = max(1, min(2, int(data.get("count") or 1)))
-    phone = data.get("phone")
-    image_urls, engine_used, err_summary = generate_images_with_gemini(full_prompt, count=count, aspect_ratio=aspect_ratio, image_size=image_size)
-    if not image_urls:
-        return jsonify({"status": "error", "message": err_summary or "تصویری تولید نشد."})
-    if phone:
-        conn = get_db()
-        cursor = conn.cursor()
-        cursor.execute("UPDATE users SET image_count = image_count + ? WHERE phone = ?", (len(image_urls), phone))
-        conn.commit()
-        conn.close()
-    return jsonify({"status": "success", "engine": engine_used, "images": image_urls})
-
-
-@app.route("/api/video/diag")
-def video_diag():
-    return jsonify({"status": "ok", "kling_keys": len(get_kling_api_keys()), "base_url": KLING_BASE_URL, "path": KLING_VIDEO_PATH})
-
-
-@app.route("/api/video", methods=["POST"])
-def generate_video():
-    data = request.get_json(silent=True) or {}
-    prompt = (data.get("prompt") or "").strip()
-    if not prompt:
-        return jsonify({"status": "error", "message": "متن توضیح ویدیو خالی است."}), 400
-    result, err = create_kling_video_task(prompt, duration=data.get("duration") or 5, aspect_ratio=data.get("aspect_ratio") or "16:9")
-    if err or not result:
-        return jsonify({"status": "error", "message": err or "خطا در Kling"})
-    return jsonify({"status": "success", **result})
-
-
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=10000)
+    phone = (data.get("phone") or "").strip() or "0900
