@@ -8,20 +8,16 @@ import os
 import re
 import sqlite3
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 
 from docx import Document
 from flask import Flask, jsonify, make_response, redirect, render_template_string, request, send_file
-from lxml import etree
 from openpyxl import Workbook
 from PIL import Image
 from pptx import Presentation
 from pptx.dml.color import RGBColor
-from pptx.enum.shapes import MSO_SHAPE
-from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
-from pptx.oxml.ns import qn
+from pptx.enum.text import PP_ALIGN
 from pptx.util import Inches, Pt
 from reportlab.pdfgen import canvas
 
@@ -38,157 +34,592 @@ except Exception:
     genai_legacy = None
 
 app = Flask(__name__)
+app.secret_key = os.environ.get("FLASK_SECRET_KEY", "arian-ai-secret-key-2026")
 
-# --- تنظیمات عمومی و دیتابیس ---
 DB_PATH = os.environ.get("DB_PATH", "arian_ai.db")
-GOOGLE_VERIFICATION_META = os.environ.get("GOOGLE_VERIFICATION_META", "").strip()
 
-FREE_DAILY_LIMIT = int(os.environ.get("FREE_DAILY_LIMIT", "5"))
-VIP_DAILY_LIMIT = int(os.environ.get("VIP_DAILY_LIMIT", "10"))
-SUBSCRIPTION_PRICE = os.environ.get("SUBSCRIPTION_PRICE", "400,000")
-CARD_NUMBER = os.environ.get("CARD_NUMBER", "6037991241576150")
-RUBIKA_ID = os.environ.get("RUBIKA_ID", "@Aryanyasin13911394")
+FREE_DAILY_LIMIT = 5
+VIP_DAILY_LIMIT = 10
+SUBSCRIPTION_PRICE = "۴۰۰,۰۰۰ تومان"
+CARD_NUMBER = "6037991241576150"
+RUBIKA_ID = "@Aryanyasin13911394"
 
-ADMIN_PIN = os.environ.get("ADMIN_PIN", "1391").strip()
+ADMIN_PIN = os.environ.get("ADMIN_PIN", "13911394")
 ADMIN_COOKIE_NAME = "arian_admin_auth"
-ADMIN_SECRET = os.environ.get("ADMIN_SECRET", "arian-admin-secret-key-change-me")
 ADMIN_MAX_FAILS = 5
 ADMIN_LOCK_SECONDS = 300
 ADMIN_FAILED_ATTEMPTS = {}
 
-# بخش ۱ چت: 3.1 Flash Lite
-GEMINI_CHAT_MODEL = os.environ.get("GEMINI_CHAT_MODEL", "gemini-3.1-flash-lite").strip()
+GOOGLE_VERIFICATION_META = os.environ.get("GOOGLE_VERIFICATION_META", "")
 
-# بخش ۲ چت: کش مدل‌های فعال اکانت (مشابه کد بله) + fallback
-GEMINI_CHAT_MODEL_AUTO_FALLBACK = [
-    "models/gemini-1.5-flash",
-    "models/gemini-1.5-pro",
-    "gemini-1.5-flash",
-]
-_ACTIVE_MODELS_CACHE = {"ts": 0.0, "models": []}
-ACTIVE_MODELS_TTL = int(os.environ.get("ACTIVE_MODELS_TTL", "600"))
+GEMINI_CHAT_MODEL = os.environ.get("GEMINI_CHAT_MODEL", "gemini-3.1-flash-lite-preview")
+GEMINI_IMAGE_MODEL = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-image-preview")
 
-# تصویر: Gemini 3.1 Flash Lite Image (بدون Hugging Face / Pollinations)
-GEMINI_IMAGE_MODEL = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-lite-image").strip()
-GEMINI_IMAGE_CANDIDATES = [
-    GEMINI_IMAGE_MODEL,
-    "gemini-3.1-flash-lite-image",
-    "gemini-2.5-flash-image",
-]
-IMAGE_REQUEST_TIMEOUT = int(os.environ.get("IMAGE_REQUEST_TIMEOUT", "60"))
+KLING_BASE_URL = os.environ.get("KLING_BASE_URL", "https://api.piapi.ai/api/v1").rstrip("/")
+KLING_VIDEO_PATH = os.environ.get("KLING_VIDEO_PATH", "/text-to-video/kling-3.0-turbo")
 
-KLING_BASE_URL = os.environ.get("KLING_BASE_URL", "https://api-singapore.klingai.com").rstrip("/")
-KLING_VIDEO_PATH = os.environ.get("KLING_VIDEO_PATH", "/text-to-video/kling-3.0-turbo").strip()
-VIDEO_REQUEST_TIMEOUT = int(os.environ.get("VIDEO_REQUEST_TIMEOUT", "60"))
-
-# --- تنظیمات پاورپوینت‌ساز پیشرفته ---
 PPTX_THEMES = {
     "forest": {
-        "dark": (24, 46, 38),
-        "light": (247, 244, 238),
+        "dark": (15, 41, 34),
+        "light": (244, 247, 245),
         "card": (255, 255, 255),
-        "accent": (217, 119, 36),
-        "text_dark": (28, 37, 34),
-        "text_muted": (96, 108, 102),
-        "border": (222, 217, 207),
+        "border": (205, 218, 212),
+        "accent": (22, 128, 92),
+        "text_dark": (18, 28, 25),
+        "text_muted": (92, 108, 102),
     },
     "ocean": {
-        "dark": (15, 39, 64),
-        "light": (243, 247, 251),
+        "dark": (15, 28, 56),
+        "light": (241, 245, 249),
         "card": (255, 255, 255),
-        "accent": (14, 165, 233),
+        "border": (203, 213, 225),
+        "accent": (37, 99, 235),
         "text_dark": (15, 23, 42),
-        "text_muted": (71, 85, 105),
-        "border": (214, 224, 236),
+        "text_muted": (100, 116, 139),
+    },
+    "royal": {
+        "dark": (34, 20, 62),
+        "light": (247, 245, 252),
+        "card": (255, 255, 255),
+        "border": (218, 212, 236),
+        "accent": (124, 58, 237),
+        "text_dark": (24, 18, 38),
+        "text_muted": (108, 98, 132),
     },
 }
-PPTX_DEFAULT_FONT = "Vazirmatn"
+
+
+def today_str():
+    return datetime.date.today().isoformat()
+
+
+def get_client_ip(req):
+    xff = (req.headers.get("X-Forwarded-For") or "").strip()
+    if xff:
+        return xff.split(",")[0].strip()
+    return req.remote_addr or "0.0.0.0"
+
+
+def make_admin_token():
+    msg = f"admin1:{ADMIN_PIN}:{app.secret_key}".encode("utf-8")
+    return hmac.new(app.secret_key.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+
+
+def is_admin_authenticated(req):
+    token = (req.cookies.get(ADMIN_COOKIE_NAME) or "").strip()
+    if not token:
+        return False
+    return hmac.compare_digest(token, make_admin_token())
+
+
+def get_db():
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS users (
+            phone TEXT PRIMARY KEY,
+            name TEXT,
+            text_count INTEGER DEFAULT 0,
+            image_count INTEGER DEFAULT 0,
+            last_login TEXT,
+            is_vip INTEGER DEFAULT 0,
+            vip_expires TEXT DEFAULT '',
+            daily_date TEXT DEFAULT '',
+            daily_used INTEGER DEFAULT 0,
+            is_blocked INTEGER DEFAULT 0
+        )
+        """
+    )
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sessions (
+            id TEXT PRIMARY KEY,
+            phone TEXT,
+            title TEXT,
+            created_at TEXT
+        )
+        """
+    )
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS chat_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            phone TEXT,
+            session_id TEXT DEFAULT 'default',
+            role TEXT,
+            content TEXT,
+            timestamp TEXT
+        )
+        """
+    )
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS subscription_requests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            phone TEXT,
+            name TEXT,
+            tracking_note TEXT,
+            created_at TEXT,
+            status TEXT DEFAULT 'pending'
+        )
+        """
+    )
+    conn.commit()
+    return conn
+
+
+def _split_keys(raw_val):
+    if not raw_val:
+        return []
+    parts = re.split(r"[\s,;]+", str(raw_val).strip())
+    return [p.strip() for p in parts if p.strip()]
+
+
+def get_gemini_api_keys():
+    keys = []
+    for env_name in ("GEMINI_API_KEYS", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        for k in _split_keys(os.environ.get(env_name, "")):
+            if k not in keys:
+                keys.append(k)
+    return keys
+
+
+def get_image_api_keys():
+    keys = []
+    for env_name in ("GEMINI_IMAGE_API_KEYS", "GEMINI_IMAGE_API_KEY"):
+        for k in _split_keys(os.environ.get(env_name, "")):
+            if k not in keys:
+                keys.append(k)
+    for k in get_gemini_api_keys():
+        if k not in keys:
+            keys.append(k)
+    return keys
+
+
+def get_kling_api_keys():
+    keys = []
+    for env_name in ("KLING_API_KEYS", "KLING_API_KEY", "PIAPI_API_KEY"):
+        for k in _split_keys(os.environ.get(env_name, "")):
+            if k not in keys:
+                keys.append(k)
+    return keys
+
+
+_BALE_ACTIVE_CACHE = {"ts": 0.0, "models": []}
+
+
+def get_bale_style_active_models():
+    now = time.time()
+    if now - _BALE_ACTIVE_CACHE["ts"] < 300 and _BALE_ACTIVE_CACHE["models"]:
+        return _BALE_ACTIVE_CACHE["models"]
+    models = [GEMINI_CHAT_MODEL, "gemini-2.5-flash", "gemini-2.0-flash"]
+    _BALE_ACTIVE_CACHE["ts"] = now
+    _BALE_ACTIVE_CACHE["models"] = models
+    return models
+
+
+def _build_system_instruction(mode="general", custom_prompt="", lang="fa"):
+    mode_map = {
+        "general": "شما دستیار هوشمند فارسی «آرین» هستید. دقیق، مفید و منظم پاسخ دهید.",
+        "coder": "شما برنامه‌نویس ارشد هستید. کد تمیز، استاندارد و قابل اجرا همراه با توضیح کوتاه بنویسید.",
+        "teacher": "شما معلمی صبور هستید. مفاهیم را ساده، گام‌به‌گام و با مثال توضیح دهید.",
+        "creative": "شما ایده‌پرداز و نویسنده خلاق هستید.",
+        "analyst": "شما تحلیل‌گر دقیق هستید. مزایا، معایب، ریسک‌ها و اعداد را بررسی کنید.",
+        "concise": "کوتاه، مستقیم و بدون حاشیه پاسخ دهید.",
+        "translator": "مترجم حرفه‌ای و روان باشید.",
+        "strategist": "مشاور استراتژی و ساختاردهی منظم باشید.",
+    }
+    lang_map = {
+        "fa": "همیشه به زبان فارسی روان و طبیعی پاسخ دهید.",
+        "en": "Always respond clearly in English.",
+        "bilingual": "پاسخ را هم به فارسی و هم با معادل/خلاصه انگلیسی ارائه دهید.",
+    }
+    parts = [mode_map.get(mode, mode_map["general"]), lang_map.get(lang, lang_map["fa"])]
+    if custom_prompt and custom_prompt.strip():
+        parts.append(f"دستور کاربر: {custom_prompt.strip()}")
+    return "\n".join(parts)
+
+
+def get_gemini_model_and_chat(
+    history,
+    message,
+    pil_images=None,
+    mode="general",
+    temperature=0.7,
+    max_tokens=2048,
+    custom_prompt="",
+    lang="fa",
+    model_override=None,
+):
+    keys = get_gemini_api_keys()
+    if not keys:
+        return "کلید API جمنای (GEMINI_API_KEY) در محیط سرور تنظیم نشده است."
+
+    sys_inst = _build_system_instruction(mode=mode, custom_prompt=custom_prompt, lang=lang)
+    target_model = (model_override or GEMINI_CHAT_MODEL).strip()
+    errors = []
+
+    for api_key in keys:
+        if genai_new is not None and genai_types is not None:
+            try:
+                client = genai_new.Client(api_key=api_key)
+                contents = []
+                for h in (history or [])[-8:]:
+                    role = "model" if h.get("role") == "assistant" else "user"
+                    txt = " ".join(h.get("parts") or [])
+                    if txt:
+                        contents.append(genai_types.Content(role=role, parts=[genai_types.Part.from_text(text=txt)]))
+                user_parts = []
+                if message:
+                    user_parts.append(genai_types.Part.from_text(text=message))
+                for im in (pil_images or [])[:4]:
+                    buf = io.BytesIO()
+                    im.save(buf, format="JPEG", quality=88)
+                    user_parts.append(genai_types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg"))
+                if user_parts:
+                    contents.append(genai_types.Content(role="user", parts=user_parts))
+
+                cfg = genai_types.GenerateContentConfig(
+                    system_instruction=sys_inst,
+                    temperature=float(temperature),
+                    max_output_tokens=int(max_tokens),
+                )
+                resp = client.models.generate_content(model=target_model, contents=contents, config=cfg)
+                txt = (getattr(resp, "text", None) or "").strip()
+                if txt:
+                    return txt
+            except Exception as e:
+                errors.append(str(e))
+
+        if genai_legacy is not None:
+            try:
+                genai_legacy.configure(api_key=api_key)
+                model = genai_legacy.GenerativeModel(target_model, system_instruction=sys_inst)
+                payload = []
+                if message:
+                    payload.append(message)
+                payload.extend((pil_images or [])[:4])
+                resp = model.generate_content(
+                    payload,
+                    generation_config={"temperature": float(temperature), "max_output_tokens": int(max_tokens)},
+                )
+                txt = (getattr(resp, "text", None) or "").strip()
+                if txt:
+                    return txt
+            except Exception as e:
+                errors.append(str(e))
+
+    return f"خطا در ارتباط با Gemini: {' | '.join(errors[-2:]) if errors else 'پاسخی دریافت نشد.'}"
+
+
+def call_gemini_chat_by_engine(
+    engine,
+    history,
+    message,
+    pil_images=None,
+    mode="general",
+    temperature=0.7,
+    max_tokens=2048,
+    custom_prompt="",
+    lang="fa",
+):
+    if engine == "bale_auto":
+        for m in get_bale_style_active_models():
+            res = get_gemini_model_and_chat(
+                history,
+                message,
+                pil_images=pil_images,
+                mode=mode,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                custom_prompt=custom_prompt,
+                lang=lang,
+                model_override=m,
+            )
+            if res and not res.startswith("خطا در ارتباط با Gemini"):
+                return res
+        return res
+    return get_gemini_model_and_chat(
+        history,
+        message,
+        pil_images=pil_images,
+        mode=mode,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        custom_prompt=custom_prompt,
+        lang=lang,
+        model_override=GEMINI_CHAT_MODEL,
+    )
+
+
+def generate_images_with_gemini(prompt, count=1, aspect_ratio="1:1", image_size="1K"):
+    keys = get_image_api_keys()
+    if not keys:
+        return [], GEMINI_IMAGE_MODEL, "کلید API تصویر تنظیم نشده است."
+
+    urls = []
+    errors = []
+    for _ in range(max(1, min(2, int(count or 1)))):
+        done = False
+        for api_key in keys:
+            if genai_new is not None and genai_types is not None:
+                try:
+                    client = genai_new.Client(api_key=api_key)
+                    cfg = genai_types.GenerateContentConfig(
+                        response_modalities=["IMAGE", "TEXT"],
+                        image_config=genai_types.ImageConfig(aspect_ratio=aspect_ratio, image_size=image_size),
+                    )
+                    resp = client.models.generate_content(model=GEMINI_IMAGE_MODEL, contents=[prompt], config=cfg)
+                    for cand in getattr(resp, "candidates", None) or []:
+                        content = getattr(cand, "content", None)
+                        for part in getattr(content, "parts", None) or []:
+                            inline = getattr(part, "inline_data", None)
+                            if inline and getattr(inline, "data", None):
+                                mime = getattr(inline, "mime_type", None) or "image/png"
+                                raw = inline.data
+                                if isinstance(raw, bytes):
+                                    b64 = base64.b64encode(raw).decode("ascii")
+                                else:
+                                    b64 = str(raw)
+                                urls.append(f"data:{mime};base64,{b64}")
+                                done = True
+                                break
+                        if done:
+                            break
+                    if done:
+                        break
+                except Exception as e:
+                    errors.append(str(e))
+        if not done and errors:
+            break
+    return urls, GEMINI_IMAGE_MODEL, " | ".join(errors[-2:]) if errors else ""
+
+
+def create_kling_video_task(prompt, duration=5, aspect_ratio="16:9"):
+    keys = get_kling_api_keys()
+    if not keys:
+        return None, "کلید KLING_API_KEY تنظیم نشده است."
+    url = f"{KLING_BASE_URL}{KLING_VIDEO_PATH}"
+    body = json.dumps({"prompt": prompt, "duration": int(duration), "aspect_ratio": aspect_ratio}).encode("utf-8")
+    last_err = ""
+    for k in keys:
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={"Content-Type": "application/json", "x-api-key": k, "Authorization": f"Bearer {k}"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                return json.loads(raw), None
+        except Exception as e:
+            last_err = str(e)
+    return None, last_err or "خطا در ارتباط با Kling"
+
+
+def _extract_json_object(raw_text):
+    txt = (raw_text or "").strip()
+    if txt.startswith("```"):
+        txt = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", txt)
+        txt = re.sub(r"\s*```$", "", txt)
+    start = txt.find("{")
+    end = txt.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        return json.loads(txt[start : end + 1])
+    return json.loads(txt)
 
 
 def _pptx_set_rtl(paragraph, align=PP_ALIGN.RIGHT):
     paragraph.alignment = align
     pPr = paragraph._p.get_or_add_pPr()
     pPr.set("rtl", "1")
-    if align == PP_ALIGN.RIGHT:
-        pPr.set("algn", "r")
-    elif align == PP_ALIGN.CENTER:
-        pPr.set("algn", "ctr")
-    else:
-        pPr.set("algn", "l")
 
 
-def _pptx_style_run(run, size=16, bold=False, color=(30, 30, 30), font_name=PPTX_DEFAULT_FONT):
+def _pptx_style_run(run, size=14, bold=False, color=(20, 20, 20)):
+    run.font.name = "Tahoma"
     run.font.size = Pt(size)
     run.font.bold = bold
-    run.font.name = font_name
     run.font.color.rgb = RGBColor(*color)
-    rPr = run._r.get_or_add_rPr()
-    cs = rPr.find(qn("a:cs"))
-    if cs is None:
-        cs = etree.SubElement(rPr, qn("a:cs"))
-    cs.set("typeface", font_name)
 
 
 def _pptx_add_rect(slide, left, top, width, height, fill_rgb, border_rgb=None, rounded=False):
-    shape_type = MSO_SHAPE.ROUNDED_RECTANGLE if rounded else MSO_SHAPE.RECTANGLE
-    shape = slide.shapes.add_shape(shape_type, left, top, width, height)
-    shape.fill.solid()
-    shape.fill.fore_color.rgb = RGBColor(*fill_rgb)
+    shape_type = 5 if rounded else 1  # MSO_SHAPE.ROUNDED_RECTANGLE : RECTANGLE
+    shp = slide.shapes.add_shape(shape_type, left, top, width, height)
+    shp.fill.solid()
+    shp.fill.fore_color.rgb = RGBColor(*fill_rgb)
     if border_rgb:
-        shape.line.color.rgb = RGBColor(*border_rgb)
-        shape.line.width = Pt(1)
+        shp.line.color.rgb = RGBColor(*border_rgb)
+        shp.line.width = Pt(1)
     else:
-        shape.line.fill.background()
-    if rounded:
-        try:
-            shape.adjustments[0] = 0.06
-        except Exception:
-            pass
-    return shape
+        shp.line.fill.background()
+    return shp
 
 
-def _pptx_add_textbox(slide, left, top, width, height, text, size=16, bold=False, color=(30, 30, 30), align=PP_ALIGN.RIGHT, valign=MSO_ANCHOR.TOP):
+def _pptx_add_textbox(slide, left, top, width, height, text, size=14, bold=False, color=(20, 20, 20), align=PP_ALIGN.RIGHT):
     tb = slide.shapes.add_textbox(left, top, width, height)
     tf = tb.text_frame
     tf.word_wrap = True
-    tf.vertical_anchor = valign
-    tf.margin_left = Inches(0.1)
-    tf.margin_right = Inches(0.1)
-    tf.margin_top = Inches(0.05)
-    tf.margin_bottom = Inches(0.05)
     p = tf.paragraphs[0]
-    p.text = str(text)
+    p.text = str(text or "")
     _pptx_set_rtl(p, align)
-    for r in p.runs:
-        _pptx_style_run(r, size=size, bold=bold, color=color)
+    for run in p.runs:
+        _pptx_style_run(run, size=size, bold=bold, color=color)
     return tb
 
 
 def _pptx_add_header(slide, section, title, theme):
-    _pptx_add_rect(slide, Inches(12.55), Inches(0.45), Inches(0.12), Inches(0.95), theme["accent"])
+    _pptx_add_rect(slide, Inches(0), Inches(0), Inches(13.333), Inches(0.12), theme["accent"])
     if section:
-        _pptx_add_textbox(slide, Inches(0.8), Inches(0.42), Inches(11.6), Inches(0.4), section, size=13, bold=True, color=theme["accent"])
-        _pptx_add_textbox(slide, Inches(0.8), Inches(0.76), Inches(11.6), Inches(0.75), title, size=26, bold=True, color=theme["text_dark"])
+        _pptx_add_textbox(slide, Inches(0.8), Inches(0.32), Inches(11.73), Inches(0.35), section, size=12, bold=True, color=theme["accent"])
+    _pptx_add_textbox(slide, Inches(0.8), Inches(0.72), Inches(11.73), Inches(0.8), title, size=26, bold=True, color=theme["text_dark"])
+    _pptx_add_rect(slide, Inches(0.8), Inches(1.58), Inches(11.73), Inches(0.03), theme["border"])
+
+
+def _pptx_add_footer(slide, idx, total, footer_text, theme):
+    _pptx_add_rect(slide, Inches(0.8), Inches(6.88), Inches(11.73), Inches(0.02), theme["border"])
+    _pptx_add_textbox(slide, Inches(0.8), Inches(6.95), Inches(8.0), Inches(0.35), footer_text, size=11, color=theme["text_muted"])
+    _pptx_add_textbox(slide, Inches(9.5), Inches(6.95), Inches(3.03), Inches(0.35), f"{idx} / {total}", size=11, bold=True, color=theme["text_muted"], align=PP_ALIGN.LEFT)
+
+
+def _fallback_bars_from_bullets(bullets, idx):
+    labels = ["اولویت اول", "اولویت دوم", "اولویت سوم", "اولویت چهارم"]
+    bars = []
+    for i, b in enumerate((bullets or [])[:4]):
+        if isinstance(b, dict):
+            lbl = (b.get("head") or b.get("text") or labels[i])[:32]
+            note = (b.get("text") or "")[:65]
+        else:
+            txt = str(b)
+            lbl = (txt.split(":", 1)[0] if ":" in txt else txt)[:32]
+            note = txt[:65]
+        pct = max(35, min(95, 88 - i * 12 + ((idx * 5) % 10)))
+        bars.append({"label": lbl or labels[i], "percent": pct, "note": note})
+    return bars
+
+
+def _fallback_table_from_bullets(bullets, title):
+    headers = ["محور", "توضیح کلیدی", "وضعیت"]
+    rows = []
+    for i, b in enumerate((bullets or [])[:4], start=1):
+        if isinstance(b, dict):
+            h = (b.get("head") or f"مورد {i}")[:28]
+            t = (b.get("text") or "-")[:70]
+        else:
+            txt = str(b)
+            if ":" in txt:
+                h, t = txt.split(":", 1)
+                h, t = h.strip()[:28], t.strip()[:70]
+            else:
+                h, t = f"مورد {i}", txt[:70]
+        rows.append([h, t, "مهم"])
+    if not rows:
+        rows = [[title[:28] or "موضوع", "نقطه کلیدی ارائه", "فعال"]]
+    return headers, rows
+
+
+def normalize_deck_slides(deck_data, target_count=10, title="ارائه هوش مصنوعی آرین"):
+    raw_slides = list((deck_data or {}).get("slides") or [])
+    cleaned = []
+
+    for i, s in enumerate(raw_slides):
+        if not isinstance(s, dict):
+            continue
+        layout = (s.get("layout") or ("cover" if i == 0 else "bullets")).lower().strip()
+        item = {
+            "layout": layout,
+            "kicker": str(s.get("kicker") or "").strip(),
+            "section": str(s.get("section") or f"بخش {(i // 5) + 1}").strip(),
+            "title": str(s.get("title") or title).strip(),
+            "subtitle": str(s.get("subtitle") or "").strip(),
+            "bullets": s.get("bullets") if isinstance(s.get("bullets"), list) else [],
+            "bars": s.get("bars") if isinstance(s.get("bars"), list) else [],
+            "headers": s.get("headers") if isinstance(s.get("headers"), list) else [],
+            "rows": s.get("rows") if isinstance(s.get("rows"), list) else [],
+        }
+        cleaned.append(item)
+
+    if not cleaned:
+        cleaned = [{"layout": "cover", "kicker": "هوش مصنوعی آرین", "title": title, "subtitle": "ارائه جامع"}]
     else:
-        _pptx_add_textbox(slide, Inches(0.8), Inches(0.55), Inches(11.6), Inches(0.8), title, size=28, bold=True, color=theme["text_dark"])
+        cleaned[0]["layout"] = "cover"
+        cleaned[0]["title"] = cleaned[0]["title"] or title
 
+    while len(cleaned) < target_count:
+        n = len(cleaned) + 1
+        sec_num = ((n - 1) // 6) + 1
+        if n % 6 == 0:
+            cleaned.append({"layout": "section", "section": f"بخش {sec_num}", "title": f"ادامه بررسی {title}"})
+        elif n % 3 == 0:
+            cleaned.append({
+                "layout": "table",
+                "section": f"بخش {sec_num}",
+                "title": f"جدول جمع‌بندی {n}",
+                "headers": ["شاخص", "شرح", "اولویت"],
+                "rows": [
+                    ["معیار ۱", "نقطه کلیدی و اجرایی", "بالا"],
+                    ["معیار ۲", "چالش و راهکار پیشنهادی", "متوسط"],
+                    ["معیار ۳", "نتیجه قابل اندازه‌گیری", "کلیدی"],
+                ],
+            })
+        elif n % 2 == 0:
+            cleaned.append({
+                "layout": "bars",
+                "section": f"بخش {sec_num}",
+                "title": f"تحلیل درصدی {n}",
+                "bars": [
+                    {"label": "تاثیر مستقیم", "percent": 82, "note": "بیشترین بازده"},
+                    {"label": "سهولت اجرا", "percent": 68, "note": "قابل پیاده‌سازی"},
+                    {"label": "پایداری بلندمدت", "percent": 75, "note": "نیاز به پایش"},
+                ],
+            })
+        else:
+            cleaned.append({
+                "layout": "bullets",
+                "section": f"بخش {sec_num}",
+                "title": f"نکات کلیدی اسلاید {n}",
+                "bullets": [
+                    {"head": "مفهوم پایه", "text": f"بررسی تخصصی «{title}» در این مرحله."},
+                    {"head": "کاربرد عملی", "text": "نمونه واقعی و قابل استفاده در پروژه."},
+                    {"head": "نکته مهم", "text": "پیشگیری از خطاهای رایج و دوباره‌کاری."},
+                    {"head": "گام بعدی", "text": "آماده‌سازی برای مرحله بعد."},
+                ],
+            })
 
-def _pptx_add_footer(slide, page_num, total_pages, footer_text, theme):
-    _pptx_add_rect(slide, Inches(0.8), Inches(6.95), Inches(11.73), Inches(0.015), theme["border"])
-    _pptx_add_textbox(slide, Inches(2.0), Inches(7.0), Inches(10.5), Inches(0.35), footer_text, size=10, color=theme["text_muted"])
-    _pptx_add_textbox(slide, Inches(0.8), Inches(7.0), Inches(1.2), Inches(0.35), f"{page_num} / {total_pages}", size=10, bold=True, color=theme["text_muted"], align=PP_ALIGN.LEFT)
+    cleaned = cleaned[:target_count]
 
+    content_table_streak = 0
+    for idx, s in enumerate(cleaned):
+        if idx == 0:
+            continue
+        layout = s["layout"]
+        if layout == "section":
+            content_table_streak = 0
+            continue
 
-def _extract_json_object(raw_text):
-    text = (raw_text or "").strip()
-    if text.startswith("```"):
-        text = re.sub(r"^```(?:json)?\s*", "", text)
-        text = re.sub(r"\s*```$", "", text)
-    start = text.find("{")
-    end = text.rfind("}")
-    if start != -1 and end != -1 and end > start:
-        return json.loads(text[start : end + 1])
-    return json.loads(text)
+        if layout == "table":
+            if content_table_streak >= 2 or not s["rows"]:
+                s["layout"] = "bars" if (idx % 2 == 0) else "bullets"
+                if s["layout"] == "bars" and not s["bars"]:
+                    s["bars"] = _fallback_bars_from_bullets(s["bullets"], idx)
+            else:
+                content_table_streak = 0
+                continue
+        else:
+            content_table_streak += 1
+
+        if content_table_streak >= 3 and idx < len(cleaned) - 1:
+            s["layout"] = "table"
+            if not s["rows"]:
+                headers, rows = _fallback_table_from_bullets(s["bullets"], s["title"])
+                s["headers"], s["rows"] = headers, rows
+            content_table_streak = 0
+        elif s["layout"] == "bars" and not s["bars"]:
+            s["bars"] = _fallback_bars_from_bullets(s["bullets"], idx)
+
+    deck_data["slides"] = cleaned
+    return deck_data
 
 
 def build_rich_pptx(deck_data, out_buf, theme_name="forest"):
@@ -198,9 +629,12 @@ def build_rich_pptx(deck_data, out_buf, theme_name="forest"):
     prs.slide_height = Inches(7.5)
     blank = prs.slide_layouts[6]
 
-    slides = deck_data.get("slides") or []
+    footer_text = (deck_data or {}).get("title") or "ارائه تهیه‌شده توسط هوش مصنوعی آرین"
+    raw_slides = (deck_data or {}).get("slides") or []
+    target_n = max(1, min(30, len(raw_slides) or 1))
+    normalized = normalize_deck_slides({"title": footer_text, "slides": raw_slides}, target_count=target_n, title=footer_text)
+    slides = normalized["slides"]
     total = len(slides)
-    footer_text = deck_data.get("title") or "ارائه تهیه‌شده توسط هوش مصنوعی آرین"
 
     for idx, s in enumerate(slides, start=1):
         layout = (s.get("layout") or ("cover" if idx == 1 else "bullets")).lower()
@@ -330,913 +764,64 @@ def build_rich_pptx(deck_data, out_buf, theme_name="forest"):
     out_buf.seek(0)
 
 
-def today_str():
-    return datetime.date.today().isoformat()
+def generate_deck_in_batches(topic, total_slides, source_content=""):
+    total_slides = max(5, min(30, int(total_slides or 10)))
+    all_slides = []
+    batch_size = 10
+    start_idx = 1
 
+    while start_idx <= total_slides:
+        end_idx = min(total_slides, start_idx + batch_size - 1)
+        count_here = end_idx - start_idx + 1
+        is_first = (start_idx == 1)
 
-def get_db():
-    conn = sqlite3.connect(DB_PATH, timeout=30)
-    conn.execute("PRAGMA journal_mode=WAL;")
-    return conn
+        context_block = f"\nمتن مرجع:\n{str(source_content)[:4000]}\n" if source_content else ""
+        prompt = f"""
+یک بخش از ارائه حرفه‌ای فارسی درباره «{topic}» بساز؛ دقیقاً {count_here} اسلاید (از اسلاید {start_idx} تا {end_idx} از کل {total_slides} اسلاید).
+{context_block}
+قوانین حیاتی:
+- فقط JSON معتبر برگردان (بدون توضیح اضافه).
+- اکثر اسلایدها باید bullets (کارت‌ها) یا bars (نمودار درصدی) یا section باشند.
+- قانون جدول: فقط از هر ۳ اسلاید دقیقاً ۱ اسلاید layout="table" داشته باشد؛ بقیه جدول نباشند!
+- {"اسلاید اول حتماً cover باشد." if is_first else "در این بخش cover نساز."}
 
-
-def init_db():
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS users (
-            phone TEXT PRIMARY KEY,
-            name TEXT,
-            text_count INTEGER DEFAULT 0,
-            image_count INTEGER DEFAULT 0,
-            last_login TEXT,
-            is_vip INTEGER DEFAULT 0,
-            vip_expires TEXT DEFAULT '',
-            daily_date TEXT DEFAULT '',
-            daily_used INTEGER DEFAULT 0,
-            is_blocked INTEGER DEFAULT 0
-        )
-    """)
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS sessions (
-            id TEXT,
-            phone TEXT,
-            title TEXT,
-            created_at TEXT,
-            PRIMARY KEY (id, phone)
-        )
-    """)
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS chat_history (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            phone TEXT,
-            session_id TEXT DEFAULT 'default',
-            role TEXT,
-            content TEXT,
-            timestamp TEXT
-        )
-    """)
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS subscription_requests (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            phone TEXT,
-            name TEXT,
-            tracking_note TEXT,
-            created_at TEXT,
-            status TEXT DEFAULT 'pending'
-        )
-    """)
-    conn.commit()
-    conn.close()
-
-
-init_db()
-
-
-def get_client_ip(req):
-    xff = (req.headers.get("X-Forwarded-For") or "").strip()
-    if xff:
-        return xff.split(",")[0].strip()
-    return (req.remote_addr or "unknown").strip()
-
-
-def make_admin_token():
-    msg = f"admin1:{ADMIN_PIN}".encode("utf-8")
-    return hmac.new(ADMIN_SECRET.encode("utf-8"), msg, hashlib.sha256).hexdigest()
-
-
-def is_admin_authenticated(req):
-    token = (req.cookies.get(ADMIN_COOKIE_NAME) or "").strip()
-    if not token:
-        return False
-    return hmac.compare_digest(token, make_admin_token())
-
-
-def _parse_key_list(raw):
-    if not raw:
-        return []
-    parts = []
-    for chunk in str(raw).replace("\n", ",").split(","):
-        k = chunk.strip()
-        if k and k not in parts:
-            parts.append(k)
-    return parts
-
-
-def get_gemini_api_keys():
-    keys = []
-    for env_name in ("GEMINI_API_KEYS", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
-        for k in _parse_key_list(os.environ.get(env_name, "")):
-            if k not in keys:
-                keys.append(k)
-    return keys
-
-
-def get_image_api_keys():
-    keys = []
-    for env_name in ("GEMINI_IMAGE_API_KEY", "GEMINI_IMAGE_KEY", "GEMINI_API_KEYS", "GEMINI_API_KEY"):
-        for k in _parse_key_list(os.environ.get(env_name, "")):
-            if k not in keys:
-                keys.append(k)
-    return keys
-
-
-def get_kling_api_keys():
-    keys = []
-    for env_name in ("KLING_API_KEYS", "KLING_API_KEY"):
-        for k in _parse_key_list(os.environ.get(env_name, "")):
-            if k not in keys:
-                keys.append(k)
-    return keys
-
-
-def build_system_instruction(mode="general", lang="fa", custom_prompt=""):
-    mode_map = {
-        "general": "You are Arian AI, a helpful, accurate, and friendly assistant.",
-        "coder": "You are a senior software engineer. Provide clean, well-structured, runnable code with brief explanations.",
-        "teacher": "You are a patient teacher. Explain complex ideas simply with clear examples.",
-        "creative": "You are a creative writer and strategist. Deliver original, engaging ideas.",
-        "analyst": "You are a sharp analyst. Break down pros, cons, risks, and trade-offs objectively.",
-        "concise": "Be concise, direct, and structured.",
-        "translator": "You are a professional translator. Preserve tone, nuance, and accuracy.",
-        "strategist": "You are a practical business and product strategist.",
-    }
-    lang_map = {
-        "fa": "Respond in fluent, natural Persian (فارسی).",
-        "en": "Respond in clear English.",
-        "bilingual": "Respond in Persian with concise English equivalents for key terms.",
-    }
-    parts = [mode_map.get(mode, mode_map["general"]), lang_map.get(lang, lang_map["fa"])]
-    if custom_prompt:
-        parts.append(f"User custom instruction: {custom_prompt}")
-    return "\n".join(parts)
-
-
-def get_bale_style_active_models():
-    now = time.time()
-    if _ACTIVE_MODELS_CACHE["models"] and (now - _ACTIVE_MODELS_CACHE["ts"]) < ACTIVE_MODELS_TTL:
-        return list(_ACTIVE_MODELS_CACHE["models"])
-
-    models = []
-    keys = get_gemini_api_keys()
-    if genai_legacy is not None and keys:
-        for key in keys:
-            try:
-                genai_legacy.configure(api_key=key)
-                found = []
-                for m in genai_legacy.list_models():
-                    methods = getattr(m, "supported_generation_methods", None) or []
-                    if "generateContent" in methods and m.name:
-                        found.append(m.name)
-                if found:
-                    models = found
-                    break
-            except Exception:
-                continue
-
-    if not models:
-        models = list(GEMINI_CHAT_MODEL_AUTO_FALLBACK)
-
-    _ACTIVE_MODELS_CACHE["ts"] = now
-    _ACTIVE_MODELS_CACHE["models"] = list(models)
-    return models
-
-
-def get_gemini_model_and_chat(
-    history,
-    message,
-    pil_images=None,
-    mode="general",
-    temperature=0.7,
-    max_tokens=2048,
-    custom_prompt="",
-    lang="fa",
-):
-    keys = get_gemini_api_keys()
-    if not keys:
-        return "⚠️ کلید GEMINI_API_KEY در متغیرهای محیطی تنظیم نشده است."
-
-    sys_inst = build_system_instruction(mode=mode, lang=lang, custom_prompt=custom_prompt)
-    last_err = ""
-
-    if genai_new is not None:
-        contents = []
-        for turn in history or []:
-            role = "user" if turn.get("role") == "user" else "model"
-            txt = " ".join(str(p) for p in (turn.get("parts") or []) if p)
-            if txt:
-                contents.append({"role": role, "parts": [{"text": txt}]})
-
-        user_parts = []
-        if message:
-            user_parts.append({"text": message})
-        for im in pil_images or []:
-            buf = io.BytesIO()
-            im.save(buf, format="JPEG", quality=85)
-            user_parts.append({
-                "inline_data": {
-                    "mime_type": "image/jpeg",
-                    "data": base64.b64encode(buf.getvalue()).decode("utf-8"),
-                }
-            })
-        if user_parts:
-            contents.append({"role": "user", "parts": user_parts})
-
-        for key in keys:
-            try:
-                client = genai_new.Client(api_key=key)
-                cfg = None
-                if genai_types is not None:
-                    cfg = genai_types.GenerateContentConfig(
-                        system_instruction=sys_inst,
-                        temperature=float(temperature),
-                        max_output_tokens=int(max_tokens),
-                    )
-                resp = client.models.generate_content(
-                    model=GEMINI_CHAT_MODEL,
-                    contents=contents,
-                    config=cfg,
-                )
-                txt = getattr(resp, "text", None)
-                if txt and txt.strip():
-                    return txt.strip()
-            except Exception as e:
-                last_err = str(e)
-
-    if genai_legacy is not None:
-        for key in keys:
-            try:
-                genai_legacy.configure(api_key=key)
-                model = genai_legacy.GenerativeModel(
-                    model_name=GEMINI_CHAT_MODEL,
-                    system_instruction=sys_inst,
-                )
-                payload = []
-                if message:
-                    payload.append(message)
-                for im in pil_images or []:
-                    payload.append(im)
-                resp = model.generate_content(
-                    payload,
-                    generation_config={
-                        "temperature": float(temperature),
-                        "max_output_tokens": int(max_tokens),
-                    },
-                )
-                txt = getattr(resp, "text", None)
-                if txt and txt.strip():
-                    return txt.strip()
-            except Exception as e:
-                last_err = str(e)
-
-    return f"⚠️ خطا در دریافت پاسخ از Gemini: {last_err or 'نامشخص'}"
-
-
-def call_gemini_chat_by_engine(
-    engine,
-    history,
-    message,
-    pil_images=None,
-    mode="general",
-    temperature=0.7,
-    max_tokens=2048,
-    custom_prompt="",
-    lang="fa",
-):
-    if engine == "flash_lite_31":
-        return get_gemini_model_and_chat(
-            history, message, pil_images=pil_images, mode=mode,
-            temperature=temperature, max_tokens=max_tokens,
-            custom_prompt=custom_prompt, lang=lang
-        )
-
-    keys = get_gemini_api_keys()
-    if not keys:
-        return "⚠️ کلید GEMINI_API_KEY در متغیرهای محیطی تنظیم نشده است."
-
-    sys_inst = build_system_instruction(mode=mode, lang=lang, custom_prompt=custom_prompt)
-    models = get_bale_style_active_models()
-    last_err = ""
-
-    if genai_legacy is not None:
-        for model_name in models:
-            for key in keys:
-                try:
-                    genai_legacy.configure(api_key=key)
-                    model = genai_legacy.GenerativeModel(
-                        model_name=model_name,
-                        system_instruction=sys_inst,
-                    )
-                    hist_lines = []
-                    for turn in history or []:
-                        role = "کاربر" if turn.get("role") == "user" else "دستیار"
-                        txt = " ".join(str(p) for p in (turn.get("parts") or []) if p)
-                        if txt:
-                            hist_lines.append(f"{role}: {txt}")
-                    prompt_final = ("\n".join(hist_lines) + "\n\n" + message).strip() if hist_lines else message
-                    payload = []
-                    if prompt_final:
-                        payload.append(prompt_final)
-                    for im in pil_images or []:
-                        payload.append(im)
-                    resp = model.generate_content(
-                        payload,
-                        generation_config={
-                            "temperature": float(temperature),
-                            "max_output_tokens": int(max_tokens),
-                        },
-                    )
-                    txt = getattr(resp, "text", None)
-                    if txt and txt.strip():
-                        return txt.strip()
-                except Exception as e:
-                    last_err = str(e)
-
-    return f"⚠️ خطا در چت ۲ (مدل‌های فعال اکانت): {last_err or 'نامشخص'}"
-
-
-def _extract_images_from_sdk_response(resp, count=1):
-    urls = []
-    candidates = getattr(resp, "candidates", None) or []
-    for cand in candidates:
-        content = getattr(cand, "content", None)
-        parts = getattr(content, "parts", None) or []
-        for part in parts:
-            inline = getattr(part, "inline_data", None)
-            if inline is not None:
-                data = getattr(inline, "data", None)
-                mime = getattr(inline, "mime_type", None) or "image/png"
-                if data:
-                    b64 = base64.b64encode(data).decode("utf-8") if isinstance(data, bytes) else str(data)
-                    urls.append(f"data:{mime};base64,{b64}")
-                    if len(urls) >= count:
-                        return urls
-    return urls
-
-
-def generate_images_with_gemini(prompt, count=1, aspect_ratio="1:1", image_size="1K"):
-    keys = get_image_api_keys()
-    if not keys:
-        return [], "none", "کلید تصویر Gemini تنظیم نشده است."
-
-    candidates = [
-        m for m in dict.fromkeys(GEMINI_IMAGE_CANDIDATES)
-        if m and "2.0-flash-exp-image-generation" not in m
-    ]
-    errors = []
-    full_prompt = f"{prompt} (aspect ratio {aspect_ratio}, {image_size})"
-
-    for model_name in candidates:
-        for key in keys:
-            if genai_new is not None:
-                try:
-                    client = genai_new.Client(api_key=key)
-                    cfg = genai_types.GenerateContentConfig(response_modalities=["IMAGE", "TEXT"]) if genai_types else None
-                    resp = client.models.generate_content(model=model_name, contents=full_prompt, config=cfg)
-                    urls = _extract_images_from_sdk_response(resp, count=count)
-                    if urls:
-                        return urls, f"sdk:{model_name}", ""
-                except Exception as e:
-                    errors.append(f"sdk/{model_name}: {e}")
-
-            try:
-                url = (
-                    f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)"
-                    f"{urllib.parse.quote(model_name)}:generateContent?key={urllib.parse.quote(key)}"
-                )
-                body = {
-                    "contents": [{"parts": [{"text": full_prompt}]}],
-                    "generationConfig": {"responseModalities": ["IMAGE", "TEXT"]},
-                }
-                req = urllib.request.Request(
-                    url,
-                    data=json.dumps(body).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
-                    method="POST",
-                )
-                with urllib.request.urlopen(req, timeout=IMAGE_REQUEST_TIMEOUT) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-
-                urls = []
-                for cand in data.get("candidates") or []:
-                    parts = ((cand.get("content") or {}).get("parts")) or []
-                    for part in parts:
-                        inline = part.get("inlineData") or part.get("inline_data")
-                        if inline and inline.get("data"):
-                            mime = inline.get("mimeType") or inline.get("mime_type") or "image/png"
-                            urls.append(f"data:{mime};base64,{inline['data']}")
-                            if len(urls) >= count:
-                                return urls, f"rest:{model_name}", ""
-                if urls:
-                    return urls, f"rest:{model_name}", ""
-            except urllib.error.HTTPError as e:
-                errors.append(f"rest/{model_name}: HTTP {e.code}")
-                if e.code == 429:
-                    time.sleep(1.5)
-            except Exception as e:
-                errors.append(f"rest/{model_name}: {e}")
-
-    return [], "none", " | ".join(errors[-3:]) or "تولید تصویر از Gemini ناموفق بود."
-
-
-def create_kling_video_task(prompt, duration=5, aspect_ratio="16:9"):
-    keys = get_kling_api_keys()
-    if not keys:
-        return None, "کلید KLING_API_KEY تنظیم نشده است."
-
-    path = KLING_VIDEO_PATH if KLING_VIDEO_PATH.startswith("/") else f"/{KLING_VIDEO_PATH}"
-    url = f"{KLING_BASE_URL}{path}"
-    payload = {"prompt": prompt, "duration": str(duration), "aspect_ratio": aspect_ratio}
-
-    last_err = ""
-    for api_key in keys:
+ساختار:
+{{
+  "title": "{topic}",
+  "slides": [
+    {{"layout": "bullets", "section": "بخش ۱", "title": "عنوان", "bullets": [{{"head": "تیتر", "text": "توضیح"}}]}},
+    {{"layout": "bars", "section": "بخش ۱", "title": "نمودار", "bars": [{{"label": "مورد", "percent": 75, "note": "توضیح"}}]}},
+    {{"layout": "table", "section": "بخش ۱", "title": "جدول", "headers": ["ستون ۱", "ستون ۲"], "rows": [["داده ۱", "داده ۲"]]}}
+  ]
+}}
+"""
+        raw = get_gemini_model_and_chat([], prompt, mode="strategist", temperature=0.55, max_tokens=4096, lang="fa")
         try:
-            req = urllib.request.Request(
-                url,
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=VIDEO_REQUEST_TIMEOUT) as resp:
-                raw_text = resp.read().decode("utf-8")
-                parsed = json.loads(raw_text) if raw_text else {}
+            parsed = _extract_json_object(raw)
+            batch_slides = parsed.get("slides") if isinstance(parsed, dict) else []
+            if isinstance(batch_slides, list):
+                all_slides.extend(batch_slides[:count_here])
+        except Exception:
+            pass
 
-            data_obj = parsed.get("data") if isinstance(parsed, dict) else {}
-            task_id = data_obj.get("task_id") or data_obj.get("id") if isinstance(data_obj, dict) else None
-            video_url = None
-            if isinstance(data_obj, dict):
-                works = data_obj.get("task_result", {}).get("videos") if isinstance(data_obj.get("task_result"), dict) else None
-                if works and isinstance(works, list):
-                    video_url = works[0].get("url")
-            return {"task_id": task_id, "video_url": video_url, "raw": parsed}, None
-        except urllib.error.HTTPError as e:
-            last_err = f"HTTP Error {e.code}: {e.reason}"
-            if e.code == 429:
-                time.sleep(2.0)
-        except Exception as e:
-            last_err = str(e)
+        if len(all_slides) < end_idx:
+            missing = end_idx - len(all_slides)
+            for _ in range(missing):
+                num = len(all_slides) + 1
+                all_slides.append({
+                    "layout": "table" if (num % 3 == 0) else ("bars" if num % 2 == 0 else "bullets"),
+                    "section": f"بخش {((num - 1) // 6) + 1}",
+                    "title": f"{topic} — اسلاید {num}",
+                    "bullets": [{"head": "نکته کلیدی", "text": f"ادامه بررسی موضوع {topic}"}],
+                })
+        start_idx = end_idx + 1
 
-    return None, last_err or "خطا در ارتباط با Kling API"
+    deck = {"title": topic, "slides": all_slides[:total_slides]}
+    return normalize_deck_slides(deck, target_count=total_slides, title=topic)
 
 
-def get_user_quota_info(cursor, phone, name="کاربر"):
-    now_date = today_str()
-    now_ts = str(datetime.datetime.now())
-    cursor.execute(
-        "SELECT name, text_count, image_count, is_vip, vip_expires, daily_date, daily_used, is_blocked FROM users WHERE phone = ?",
-        (phone,),
-    )
-    row = cursor.fetchone()
-    if not row:
-        cursor.execute(
-            """
-            INSERT INTO users (phone, name, text_count, image_count, last_login, is_vip, vip_expires, daily_date, daily_used, is_blocked)
-            VALUES (?, ?, 0, 0, ?, 0, '', ?, 0, 0)
-            """,
-            (phone, name, now_ts, now_date),
-        )
-        text_count = image_count = is_vip = daily_used = is_blocked = 0
-        vip_expires = ""
-    else:
-        db_name, text_count, image_count, is_vip, vip_expires, daily_date, daily_used, is_blocked = row
-        if name and name != "کاربر" and name != db_name:
-            cursor.execute("UPDATE users SET name = ?, last_login = ? WHERE phone = ?", (name, now_ts, phone))
-        else:
-            cursor.execute("UPDATE users SET last_login = ? WHERE phone = ?", (now_ts, phone))
-        text_count = text_count or 0
-        image_count = image_count or 0
-        is_vip = int(is_vip or 0)
-        vip_expires = vip_expires or ""
-        daily_used = int(daily_used or 0)
-        is_blocked = int(is_blocked or 0)
-        if is_vip == 1 and vip_expires:
-            try:
-                if datetime.date.today() > datetime.date.fromisoformat(vip_expires):
-                    is_vip = 0
-                    vip_expires = ""
-                    cursor.execute("UPDATE users SET is_vip = 0, vip_expires = '' WHERE phone = ?", (phone,))
-            except Exception:
-                pass
-        if daily_date != now_date:
-            daily_used = 0
-            cursor.execute("UPDATE users SET daily_date = ?, daily_used = 0 WHERE phone = ?", (now_date, phone))
+def get_user_
 
-    daily_limit = VIP_DAILY_LIMIT if is_vip == 1 else FREE_DAILY_LIMIT
-    remaining = 0 if is_blocked == 1 else max(0, daily_limit - daily_used)
-    return {
-        "name": name,
-        "text_count": text_count,
-        "image_count": image_count,
-        "is_vip": is_vip == 1,
-        "plan_label": "دارای اشتراک" if is_vip == 1 else "طرح رایگان",
-        "vip_expires": vip_expires,
-        "daily_limit": daily_limit,
-        "daily_used": daily_used,
-        "remaining": remaining,
-        "is_blocked": is_blocked == 1,
-        "price": SUBSCRIPTION_PRICE,
-        "card_number": CARD_NUMBER,
-        "rubika_id": RUBIKA_ID,
-    }
-
-
-LOGIN_PAGE = """<!DOCTYPE html>
-<html lang="fa" dir="rtl">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-__GOOGLE_META__
-<title>هوش مصنوعی آرین | چت، تصویر و ویدیو Kling 3.0 Turbo</title>
-<meta name="description" content="سامانه هوش مصنوعی آرین برای چت هوشمند فارسی، تولید تصویر و ساخت ویدیو با Kling 3.0 Turbo.">
-<meta name="robots" content="index, follow">
-<style>
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; font-family: Tahoma, 'Segoe UI', sans-serif; }
-body {
-  background: radial-gradient(circle at top right, rgba(99,102,241,0.22), transparent 45%),
-              radial-gradient(circle at bottom left, rgba(16,185,129,0.14), transparent 45%),
-              #070b14;
-  color: #f8fafc; min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 16px;
-}
-.box {
-  background: rgba(21, 30, 50, 0.92); backdrop-filter: blur(14px);
-  border: 1px solid rgba(148, 163, 184, 0.18); border-radius: 24px;
-  padding: 34px 26px; width: 100%; max-width: 430px; text-align: center;
-  box-shadow: 0 24px 60px rgba(0,0,0,0.55);
-}
-.pill { display: inline-block; background: rgba(99,102,241,0.18); border: 1px solid rgba(129,140,248,0.35); color: #c7d2fe; padding: 4px 12px; border-radius: 999px; font-size: 11.5px; margin-bottom: 12px; }
-h1 { font-size: 22px; margin-bottom: 8px; }
-p { color: #94a3b8; font-size: 13px; margin-bottom: 20px; line-height: 1.75; }
-input { width: 100%; padding: 13px 14px; margin-bottom: 11px; background: #0c1220; border: 1px solid #25324b; border-radius: 13px; color: #f8fafc; font-size: 14px; outline: none; transition: 0.2s; }
-input:focus { border-color: #6366f1; box-shadow: 0 0 0 3px rgba(99,102,241,0.2); }
-button { width: 100%; padding: 13.5px; margin-top: 6px; background: linear-gradient(135deg, #6366f1, #4f46e5); color: #fff; border: none; border-radius: 13px; font-size: 15px; font-weight: bold; cursor: pointer; }
-button:hover { filter: brightness(1.08); }
-.features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 18px; }
-.feat { background: rgba(13,19,34,0.8); border: 1px solid #1e293b; border-radius: 12px; padding: 9px 6px; font-size: 11px; color: #cbd5e1; }
-.note { margin-top: 14px; font-size: 12px; color: #94a3b8; line-height: 1.7; }
-</style>
-</head>
-<body>
-<div class="box">
-<div class="pill">نسخه پرو • Gemini 3.1 Flash Lite &amp; Kling 3.0 Turbo</div>
-<h1>هوش مصنوعی آرین</h1>
-<p>دستیار هوشمند فارسی با قابلیت مقایسه چند تصویر، کدنویسی، استودیوی تصویر Gemini، خروجی فایل و ساخت ویدیو با Kling 3.0 Turbo</p>
-<form action="/do-login" method="POST">
-<input type="text" name="name" placeholder="نام و نام خانوادگی" required>
-<input type="text" name="phone" placeholder="شماره تلفن (مثلا 09123456789)" required>
-<button type="submit">ورود به سامانه هوش مصنوعی</button>
-</form>
-<div class="features">
-<div class="feat">رایگان: ۵/روز</div>
-<div class="feat">اشتراک: ۱۰/روز</div>
-<div class="feat">Word/Excel/PPT/PDF</div>
-</div>
-<div class="note">با فعال‌سازی اشتراک ماهانه ۴۰۰,۰۰۰ تومان، وضعیت شما بلافاصله به «دارای اشتراک (۱۰/۱۰)» تغییر می‌کند.</div>
-</div>
-</body>
-</html>"""
-
-
-ADMIN_LOCK_PAGE = """<!DOCTYPE html>
-<html lang="fa" dir="rtl">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="robots" content="noindex, nofollow">
-<title>ورود به پنل مدیریت</title>
-<style>
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; font-family: Tahoma, sans-serif; }
-body { background: #070b14; color: #f8fafc; min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 16px; }
-.card { background: #131c30; border: 1px solid #26334d; border-radius: 20px; padding: 30px 24px; width: 100%; max-width: 380px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.5); }
-h1 { font-size: 19px; margin-bottom: 8px; }
-p { color: #94a3b8; font-size: 12.5px; margin-bottom: 18px; line-height: 1.7; }
-input { width: 100%; padding: 12px 14px; background: #0b111e; border: 1px solid #26334d; border-radius: 12px; color: #fff; font-size: 14px; margin-bottom: 12px; outline: none; text-align: center; letter-spacing: 3px; }
-input:focus { border-color: #6366f1; }
-button { width: 100%; padding: 12px; background: linear-gradient(135deg, #6366f1, #4f46e5); color: #fff; border: none; border-radius: 12px; font-weight: bold; font-size: 14px; cursor: pointer; }
-.err { color: #f87171; font-size: 12.5px; margin-top: 10px; min-height: 18px; }
-</style>
-</head>
-<body>
-<div class="card">
-<h1>احراز هویت پنل مدیریت</h1>
-<p>برای ورود به پنل مدیریت اشتراک (<code>/admin1</code>)، رمز عبور را وارد کنید.</p>
-<input type="password" id="pin-input" placeholder="رمز عبور" autofocus>
-<button type="button" id="btn-unlock">ورود به پنل</button>
-<div class="err" id="err-msg">__ERR_MSG__</div>
-</div>
-<script>
-(function() {
-  function submitPin() {
-    var pin = String(document.getElementById("pin-input").value || "").trim();
-    var err = document.getElementById("err-msg");
-    if (!pin) { err.textContent = "رمز عبور را وارد کنید."; return; }
-    fetch("/admin1/auth", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pin: pin })
-    })
-    .then(function(r) { return r.json(); })
-    .then(function(d) {
-      if (d && d.status === "success") {
-        window.location.href = "/admin1";
-      } else {
-        err.textContent = (d && d.message) || "رمز اشتباه است.";
-      }
-    })
-    .catch(function() { err.textContent = "خطا در ارتباط با سرور."; });
-  }
-  document.getElementById("btn-unlock").addEventListener("click", submitPin);
-  document.getElementById("pin-input").addEventListener("keydown", function(e) {
-    if (e.key === "Enter") submitPin();
-  });
-})();
-</script>
-</body>
-</html>"""
-
-
-ADMIN_PAGE = """<!DOCTYPE html>
-<html lang="fa" dir="rtl">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="robots" content="noindex, nofollow">
-<title>پنل مدیریت اشتراک آرین (admin1)</title>
-<style>
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; font-family: Tahoma, sans-serif; }
-body { background: #070b14; color: #f8fafc; min-height: 100vh; padding: 20px; }
-.wrap { max-width: 1120px; margin: 0 auto; }
-.card { background: #131c30; border: 1px solid #23304a; border-radius: 18px; padding: 18px; margin-bottom: 16px; }
-h1 { font-size: 20px; margin-bottom: 5px; }
-h2 { font-size: 15.5px; margin-bottom: 12px; }
-p.sub { color: #94a3b8; font-size: 12.5px; }
-.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 16px; }
-.kpi { background: #131c30; border: 1px solid #23304a; border-radius: 14px; padding: 14px; }
-.kpi span { color: #94a3b8; font-size: 12px; display: block; }
-.kpi strong { font-size: 20px; margin-top: 4px; display: block; color: #c7d2fe; }
-.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-input, select { padding: 10px 12px; background: #0b111e; border: 1px solid #23304a; border-radius: 10px; color: #f8fafc; font-size: 13px; outline: none; }
-button { padding: 9px 13px; border: none; border-radius: 10px; font-weight: bold; font-size: 12px; cursor: pointer; color: #fff; background: #6366f1; }
-button.green { background: #10b981; }
-button.red { background: #ef4444; }
-button.amber { background: #d97706; }
-button.gray { background: #334155; }
-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
-th, td { border-bottom: 1px solid #23304a; padding: 10px 8px; text-align: right; }
-th { color: #94a3b8; font-weight: bold; }
-.badge-vip { background: rgba(16, 185, 129, 0.2); color: #34d399; padding: 3px 8px; border-radius: 8px; }
-.badge-free { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; padding: 3px 8px; border-radius: 8px; }
-.badge-blk { background: rgba(239, 68, 68, 0.2); color: #f87171; padding: 3px 8px; border-radius: 8px; }
-.msg { margin-top: 10px; font-size: 13px; color: #34d399; }
-.act-group { display: flex; gap: 5px; flex-wrap: wrap; }
-</style>
-</head>
-<body>
-<div class="wrap">
-  <div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-      <div>
-        <h1>پنل مدیریت و ارتقای اشتراک آرین</h1>
-        <p class="sub">فعال‌سازی اشتراک ماهانه ۴۰۰,۰۰۰ تومان (۱۰/۱۰ پیام در روز) پس از تایید رسید در روبیکا</p>
-      </div>
-      <div class="row">
-        <button type="button" class="gray" id="btn-load">بروزرسانی</button>
-        <button type="button" class="red" id="btn-lock">خروج از پنل</button>
-        <a href="/app" style="color:#93c5fd;font-size:13px;text-decoration:none;">بازگشت به اپ</a>
-      </div>
-    </div>
-  </div>
-
-  <div class="kpi-grid">
-    <div class="kpi"><span>کل کاربران</span><strong id="kpi-users">0</strong></div>
-    <div class="kpi"><span>کاربران دارای اشتراک</span><strong id="kpi-vip">0</strong></div>
-    <div class="kpi"><span>درخواست‌های در انتظار</span><strong id="kpi-pending">0</strong></div>
-    <div class="kpi"><span>کاربران مسدود</span><strong id="kpi-blocked">0</strong></div>
-  </div>
-
-  <div class="card">
-    <h2>ارتقا یا تغییر سریع وضعیت کاربر</h2>
-    <div class="row">
-      <input type="text" id="target-phone" placeholder="شماره تلفن کاربر (مثلا 09185599183)">
-      <input type="text" id="target-name" placeholder="نام کاربر (اختیاری)">
-      <input type="number" id="target-days" value="30" min="1" max="365" style="width:95px;">
-      <button type="button" class="green" id="btn-grant-vip">فعال‌سازی اشتراک (۱۰/۱۰)</button>
-      <button type="button" class="red" id="btn-revoke-vip">تبدیل به رایگان (۵/۵)</button>
-    </div>
-    <div class="msg" id="admin-msg"></div>
-  </div>
-
-  <div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px;">
-      <h2 style="margin:0;">لیست کاربران</h2>
-      <div class="row">
-        <input type="text" id="user-filter" placeholder="جستجو با شماره یا نام...">
-        <select id="user-status-filter">
-          <option value="all">همه وضعیت‌ها</option>
-          <option value="vip">دارای اشتراک</option>
-          <option value="free">طرح رایگان</option>
-          <option value="blocked">مسدود</option>
-        </select>
-      </div>
-    </div>
-    <div style="overflow-x:auto;">
-      <table>
-        <thead>
-          <tr>
-            <th>شماره تلفن</th>
-            <th>نام</th>
-            <th>وضعیت</th>
-            <th>انقضا</th>
-            <th>سهمیه امروز</th>
-            <th>کل پیام‌ها</th>
-            <th>عملیات</th>
-          </tr>
-        </thead>
-        <tbody id="users-tbody"></tbody>
-      </table>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>درخواست‌های خرید اشتراک</h2>
-    <div style="overflow-x:auto;">
-      <table>
-        <thead>
-          <tr>
-            <th>شناسه</th>
-            <th>شماره تلفن</th>
-            <th>نام</th>
-            <th>توضیح</th>
-            <th>زمان</th>
-            <th>وضعیت</th>
-            <th>عملیات</th>
-          </tr>
-        </thead>
-        <tbody id="reqs-tbody"></tbody>
-      </table>
-    </div>
-  </div>
-</div>
-
-<script>
-(function() {
-  var allUsers = [];
-  function byId(id) { return document.getElementById(id); }
-  function showAdminMsg(text, isErr) {
-    var el = byId("admin-msg");
-    el.style.color = isErr ? "#f87171" : "#34d399";
-    el.textContent = text;
-  }
-  function callAdmin(url, payload, onOk) {
-    fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload || {})
-    })
-    .then(function(r) { return r.json(); })
-    .then(function(d) {
-      if (!d || d.status !== "success") {
-        showAdminMsg((d && d.message) || "خطا در انجام عملیات", true);
-        return;
-      }
-      if (onOk) onOk(d);
-    })
-    .catch(function() { showAdminMsg("خطا در ارتباط با سرور", true); });
-  }
-
-  function renderUsers() {
-    var q = String((byId("user-filter") || {}).value || "").trim().toLowerCase();
-    var st = String((byId("user-status-filter") || {}).value || "all");
-    var ut = byId("users-tbody");
-    ut.innerHTML = "";
-    allUsers.forEach(function(u) {
-      var matchQ = !q || String(u.phone).toLowerCase().indexOf(q) !== -1 || String(u.name).toLowerCase().indexOf(q) !== -1;
-      var matchSt = st === "all"
-        || (st === "blocked" && u.is_blocked)
-        || (st === "vip" && !u.is_blocked && u.is_vip)
-        || (st === "free" && !u.is_blocked && !u.is_vip);
-      if (!matchQ || !matchSt) return;
-
-      var tr = document.createElement("tr");
-      var lim = u.is_vip ? 10 : 5;
-      var rem = u.is_blocked ? 0 : Math.max(0, lim - u.daily_used);
-      var badge = u.is_blocked
-        ? '<span class="badge-blk">مسدود</span>'
-        : (u.is_vip ? '<span class="badge-vip">دارای اشتراک</span>' : '<span class="badge-free">طرح رایگان</span>');
-      tr.innerHTML =
-        '<td>' + u.phone + '</td><td>' + u.name + '</td><td>' + badge + '</td>' +
-        '<td>' + (u.vip_expires || "-") + '</td><td>' + rem + ' از ' + lim + '</td>' +
-        '<td>' + u.text_count + '</td><td><div class="act-group"></div></td>';
-      var grp = tr.querySelector(".act-group");
-
-      var bVip = document.createElement("button");
-      bVip.type = "button"; bVip.className = "green"; bVip.textContent = "اشتراک 30 روزه";
-      bVip.addEventListener("click", function() {
-        callAdmin("/api/admin/set_vip", { phone: u.phone, name: u.name, is_vip: 1, days: 30, reset_daily: 1 }, function(res) {
-          showAdminMsg(res.message, false); loadAll();
-        });
-      });
-      grp.appendChild(bVip);
-
-      if (u.is_vip) {
-        var bFree = document.createElement("button");
-        bFree.type = "button"; bFree.className = "gray"; bFree.textContent = "رایگان";
-        bFree.addEventListener("click", function() {
-          callAdmin("/api/admin/set_vip", { phone: u.phone, name: u.name, is_vip: 0, days: 0 }, function(res) {
-            showAdminMsg(res.message, false); loadAll();
-          });
-        });
-        grp.appendChild(bFree);
-      }
-
-      var bReset = document.createElement("button");
-      bReset.type = "button"; bReset.className = "amber"; bReset.textContent = "ریست امروز";
-      bReset.addEventListener("click", function() {
-        callAdmin("/api/admin/reset_daily", { phone: u.phone }, function(res) {
-          showAdminMsg(res.message, false); loadAll();
-        });
-      });
-      grp.appendChild(bReset);
-
-      var bBlk = document.createElement("button");
-      bBlk.type = "button"; bBlk.className = "red"; bBlk.textContent = u.is_blocked ? "رفع مسدودیت" : "مسدود";
-      bBlk.addEventListener("click", function() {
-        callAdmin("/api/admin/toggle_block", { phone: u.phone, block: u.is_blocked ? 0 : 1 }, function(res) {
-          showAdminMsg(res.message, false); loadAll();
-        });
-      });
-      grp.appendChild(bBlk);
-      ut.appendChild(tr);
-    });
-  }
-
-  function loadAll() {
-    callAdmin("/api/admin/dashboard", {}, function(d) {
-      showAdminMsg("اطلاعات بروزرسانی شد", false);
-      allUsers = d.users || [];
-      var reqs = d.requests || [];
-      byId("kpi-users").textContent = String(allUsers.length);
-      byId("kpi-vip").textContent = String(allUsers.filter(function(x){return x.is_vip && !x.is_blocked;}).length);
-      byId("kpi-blocked").textContent = String(allUsers.filter(function(x){return x.is_blocked;}).length);
-      byId("kpi-pending").textContent = String(reqs.filter(function(x){return x.status === "pending";}).length);
-      renderUsers();
-
-      var rt = byId("reqs-tbody");
-      rt.innerHTML = "";
-      reqs.forEach(function(req) {
-        var tr = document.createElement("tr");
-        tr.innerHTML =
-          '<td>' + req.id + '</td><td>' + req.phone + '</td><td>' + req.name + '</td>' +
-          '<td>' + (req.tracking_note || "-") + '</td><td>' + req.created_at + '</td>' +
-          '<td>' + req.status + '</td><td><div class="act-group"></div></td>';
-        var grp = tr.querySelector(".act-group");
-        var bOk = document.createElement("button");
-        bOk.type = "button"; bOk.className = "green"; bOk.textContent = "تایید (10/10)";
-        bOk.addEventListener("click", function() {
-          callAdmin("/api/admin/set_vip", { phone: req.phone, name: req.name, is_vip: 1, days: 30, req_id: req.id, reset_daily: 1 }, function(res) {
-            showAdminMsg(res.message, false); loadAll();
-          });
-        });
-        var bNo = document.createElement("button");
-        bNo.type = "button"; bNo.className = "red"; bNo.textContent = "رد";
-        bNo.addEventListener("click", function() {
-          callAdmin("/api/admin/reject_request", { req_id: req.id }, function(res) {
-            showAdminMsg(res.message, false); loadAll();
-          });
-        });
-        grp.appendChild(bOk); grp.appendChild(bNo);
-        rt.appendChild(tr);
-      });
-    });
-  }
-
-  byId("user-filter").addEventListener("input", renderUsers);
-  byId("user-status-filter").addEventListener("change", renderUsers);
-  byId("btn-load").addEventListener("click", loadAll);
-  byId("btn-lock").addEventListener("click", function() {
-    fetch("/admin1/logout", { method: "POST" }).then(function() { window.location.href = "/admin1"; });
-  });
-  byId("btn-grant-vip").addEventListener("click", function() {
-    callAdmin("/api/admin/set_vip", {
-      phone: String(byId("target-phone").value || "").trim(),
-      name: String(byId("target-name").value || "").trim(),
-      is_vip: 1,
-      days: parseInt(byId("target-days").value || "30", 10) || 30,
-      reset_daily: 1
-    }, function(res) { showAdminMsg(res.message, false); loadAll(); });
-  });
-  byId("btn-revoke-vip").addEventListener("click", function() {
-    callAdmin("/api/admin/set_vip", {
-      phone: String(byId("target-phone").value || "").trim(),
-      name: String(byId("target-name").value || "").trim(),
-      is_vip: 0,
-      days: 0
-    }, function(res) { showAdminMsg(res.message, false); loadAll(); });
-  });
-  loadAll();
-})();
-</script>
-</body>
-</html>"""
 APP_PAGE = """<!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -2275,42 +1860,13 @@ def api_export_file():
         try:
             parsed = json.loads(content) if isinstance(content, str) else content
             if isinstance(parsed, dict) and parsed.get("slides"):
-                deck_data = parsed
+                deck_data = normalize_deck_slides(parsed, target_count=min(30, max(5, len(parsed["slides"]))), title=title)
         except Exception:
             deck_data = None
 
         if deck_data is None:
-            planner_prompt = f"""
-بر اساس متن زیر یک ارائه حرفه‌ای و کامل به زبان فارسی در ۶ تا ۱۰ اسلاید طراحی کن.
-خروجی فقط و فقط JSON معتبر باشد بدون هیچ توضیح اضافه:
-{{
-  "title": "{title}",
-  "slides": [
-    {{"layout": "cover", "kicker": "هوش مصنوعی آرین", "title": "عنوان جذاب", "subtitle": "زیرعنوان کوتاه"}},
-    {{"layout": "section", "section": "بخش اول", "title": "عنوان بخش"}},
-    {{"layout": "bullets", "section": "بخش اول", "title": "عنوان اسلاید", "bullets": [{{"head": "تیتر کوتاه", "text": "توضیح مفید"}}]}},
-    {{"layout": "bars", "section": "بخش دوم", "title": "نمودار درصدی", "bars": [{{"label": "مورد اول", "percent": 60, "note": "توضیح"}}]}},
-    {{"layout": "table", "section": "بخش سوم", "title": "جدول مقایسه", "headers": ["ستون ۱", "ستون ۲"], "rows": [["داده ۱", "داده ۲"]]}}
-  ]
-}}
-
-متن مرجع:
-{str(content)[:6000]}
-"""
-            raw = get_gemini_model_and_chat([], planner_prompt, mode="strategist", temperature=0.5, max_tokens=4096, lang="fa")
-            try:
-                deck_data = _extract_json_object(raw)
-            except Exception:
-                lines = [l.strip(" -*•") for l in str(content).splitlines() if l.strip()]
-                chunks = [lines[i : i + 4] for i in range(0, min(len(lines), 16), 4)] or [[str(content)[:300]]]
-                deck_data = {
-                    "title": title,
-                    "slides": [{"layout": "cover", "kicker": "هوش مصنوعی آرین", "title": title, "subtitle": "ارائه خودکار"}]
-                    + [
-                        {"layout": "bullets", "section": f"بخش {i+1}", "title": f"نکات کلیدی {i+1}", "bullets": ch}
-                        for i, ch in enumerate(chunks)
-                    ],
-                }
+            slide_count = max(5, min(30, int(data.get("slides") or 10)))
+            deck_data = generate_deck_in_batches(title, slide_count, source_content=content)
 
         build_rich_pptx(deck_data, buf, theme_name=theme)
         return send_file(
@@ -2342,38 +1898,12 @@ def api_export_file():
 def api_generate_pptx():
     data = request.get_json(silent=True) or {}
     topic = (data.get("topic") or "").strip()
-    slide_count = max(5, min(20, int(data.get("slides") or 10)))
+    slide_count = max(5, min(30, int(data.get("slides") or 10)))
     theme = (data.get("theme") or "forest").strip()
     if not topic:
         return jsonify({"status": "error", "message": "موضوع ارائه وارد نشده است."}), 400
 
-    prompt = f"""
-یک ارائه حرفه‌ای و کامل به زبان فارسی درباره «{topic}» در {slide_count} اسلاید طراحی کن.
-خروجی باید فقط و فقط یک JSON معتبر باشد (بدون هیچ متن یا توضیح اضافه):
-{{
-  "title": "{topic}",
-  "slides": [
-    {{"layout": "cover", "kicker": "هوش مصنوعی آرین", "title": "{topic}", "subtitle": "زیرعنوان یک‌خطی جذاب"}},
-    {{"layout": "section", "section": "بخش اول", "title": "عنوان بخش اول"}},
-    {{"layout": "bullets", "section": "بخش اول", "title": "عنوان اسلاید", "bullets": [{{"head": "تیتر کوتاه", "text": "توضیح مفید"}}]}},
-    {{"layout": "bars", "section": "بخش دوم", "title": "نمودار درصدی", "bars": [{{"label": "آیتم اول", "percent": 60, "note": "توضیح کوتاه"}}]}},
-    {{"layout": "table", "section": "بخش سوم", "title": "جدول", "headers": ["ستون ۱", "ستون ۲"], "rows": [["مقدار ۱", "مقدار ۲"]]}}
-  ]
-}}
-"""
-    raw = get_gemini_model_and_chat([], prompt, mode="strategist", temperature=0.5, max_tokens=4096, lang="fa")
-    try:
-        deck_data = _extract_json_object(raw)
-    except Exception:
-        lines = [l.strip(" -*•") for l in (raw or "").splitlines() if l.strip()]
-        deck_data = {
-            "title": topic,
-            "slides": [
-                {"layout": "cover", "kicker": "هوش مصنوعی آرین", "title": topic, "subtitle": "نسخه خلاصه"},
-                {"layout": "bullets", "section": "محتوا", "title": "نکات اصلی", "bullets": lines[:6]},
-            ],
-        }
-
+    deck_data = generate_deck_in_batches(topic, slide_count)
     buf = io.BytesIO()
     build_rich_pptx(deck_data, buf, theme_name=theme)
     return send_file(
