@@ -11,8 +11,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from flask import Flask, jsonify, make_response, redirect, render_template_string, request
+from docx import Document
+from flask import Flask, jsonify, make_response, redirect, render_template_string, request, send_file
+from openpyxl import Workbook
 from PIL import Image
+from pptx import Presentation
+from reportlab.pdfgen import canvas
 
 try:
     from google import genai as genai_new
@@ -618,7 +622,7 @@ button:hover { filter: brightness(1.08); }
 <div class="box">
 <div class="pill">نسخه پرو • Gemini 3.1 Flash Lite &amp; Kling 3.0 Turbo</div>
 <h1>هوش مصنوعی آرین</h1>
-<p>دستیار هوشمند فارسی با قابلیت مقایسه چند تصویر، کدنویسی، استودیوی تصویر Gemini و ساخت ویدیو با Kling 3.0 Turbo</p>
+<p>دستیار هوشمند فارسی با قابلیت مقایسه چند تصویر، کدنویسی، استودیوی تصویر Gemini، خروجی فایل و ساخت ویدیو با Kling 3.0 Turbo</p>
 <form action="/do-login" method="POST">
 <input type="text" name="name" placeholder="نام و نام خانوادگی" required>
 <input type="text" name="phone" placeholder="شماره تلفن (مثلا 09123456789)" required>
@@ -627,7 +631,7 @@ button:hover { filter: brightness(1.08); }
 <div class="features">
 <div class="feat">رایگان: ۵/روز</div>
 <div class="feat">اشتراک: ۱۰/روز</div>
-<div class="feat">3.1 Flash Lite</div>
+<div class="feat">Word/Excel/PPT/PDF</div>
 </div>
 <div class="note">با فعال‌سازی اشتراک ماهانه ۴۰۰,۰۰۰ تومان، وضعیت شما بلافاصله به «دارای اشتراک (۱۰/۱۰)» تغییر می‌کند.</div>
 </div>
@@ -985,7 +989,7 @@ APP_PAGE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 __GOOGLE_META__
 <title>هوش مصنوعی آرین | چت، تصویر و ویدیو Kling 3.0 Turbo</title>
-<meta name="description" content="چت هوشمند فارسی، تحلیل چند تصویر، استودیوی تصویر Gemini و ساخت ویدیو با Kling 3.0 Turbo.">
+<meta name="description" content="چت هوشمند فارسی، تحلیل چند تصویر، استودیوی تصویر Gemini، خروجی فایل و ساخت ویدیو با Kling 3.0 Turbo.">
 <meta name="robots" content="index, follow">
 <style>
 :root {
@@ -1480,6 +1484,29 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
     }
     return out;
   }
+  function exportBotFile(fmt, contentText) {
+    showToast("در حال ساخت فایل " + fmt.toUpperCase() + "...");
+    fetch("/api/export-file", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ format: fmt, title: "پاسخ هوش مصنوعی آرین", content: contentText || "" })
+    })
+    .then(function(r) {
+      if (!r.ok) return r.json().then(function(d) { throw new Error(d.message || "خطا در ساخت فایل"); });
+      return r.blob();
+    })
+    .then(function(blob) {
+      var extMap = { docx: "docx", xlsx: "xlsx", pptx: "pptx", pdf: "pdf" };
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = "arian-output." + (extMap[fmt] || "docx");
+      a.click();
+      setTimeout(function() { URL.revokeObjectURL(url); }, 2000);
+      showToast("فایل " + fmt.toUpperCase() + " دانلود شد");
+    })
+    .catch(function(err) { showToast("⚠️ " + (err && err.message ? err.message : "خطا در ساخت فایل")); });
+  }
   function updateQuotaUI(info) {
     if (!info) return;
     quotaState = info;
@@ -1530,7 +1557,17 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
       bSpeak.onclick = function() { if ("speechSynthesis" in window) { speechSynthesis.cancel(); var u = new SpeechSynthesisUtterance(text || ""); u.lang = "fa-IR"; speechSynthesis.speak(u); } };
       var bPin = document.createElement("button"); bPin.type = "button"; bPin.textContent = "پین";
       bPin.onclick = function() { byId("pinned-text").textContent = "پیام پین‌شده: " + (text || "").slice(0, 120); byId("pinned-bar").classList.remove("hidden"); };
-      act.appendChild(bCopy); act.appendChild(bSpeak); act.appendChild(bPin); wrap.appendChild(act);
+      var bDocx = document.createElement("button"); bDocx.type = "button"; bDocx.textContent = "Word";
+      bDocx.onclick = function() { exportBotFile("docx", text || ""); };
+      var bXlsx = document.createElement("button"); bXlsx.type = "button"; bXlsx.textContent = "Excel";
+      bXlsx.onclick = function() { exportBotFile("xlsx", text || ""); };
+      var bPptx = document.createElement("button"); bPptx.type = "button"; bPptx.textContent = "PPT";
+      bPptx.onclick = function() { exportBotFile("pptx", text || ""); };
+      var bPdf = document.createElement("button"); bPdf.type = "button"; bPdf.textContent = "PDF";
+      bPdf.onclick = function() { exportBotFile("pdf", text || ""); };
+      act.appendChild(bCopy); act.appendChild(bSpeak); act.appendChild(bPin);
+      act.appendChild(bDocx); act.appendChild(bXlsx); act.appendChild(bPptx); act.appendChild(bPdf);
+      wrap.appendChild(act);
     }
     box.appendChild(wrap); box.scrollTop = box.scrollHeight;
     if (save) {
@@ -1678,7 +1715,8 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
     c.getContext("2d").drawImage(v, 0, 0);
     imgsList.push(c.toDataURL("image/jpeg", 0.85));
     byId("preview-box").classList.remove("hidden");
-    var t = document.createElement("div"); t.className = "preview-thumb"; t.innerHTML = '<img src="' + imgsList[imgsList.length - 1] + '">';
+    var t = document.createElement("div"); t.className = "preview-thumb";
+    t.innerHTML = '<img src="' + imgsList[imgsList.length - 1] + '">';
     byId("preview-box").appendChild(t);
     byId("btn-cam-close").click();
   });
@@ -1925,6 +1963,98 @@ def api_history_clear():
     conn.commit()
     conn.close()
     return jsonify({"status": "success"})
+
+
+@app.route("/api/export-file", methods=["POST"])
+def api_export_file():
+    data = request.get_json(silent=True) or {}
+    fmt = (data.get("format") or "docx").lower().strip()
+    title = (data.get("title") or "پاسخ هوش مصنوعی آرین").strip()
+    content = data.get("content") or ""
+
+    buf = io.BytesIO()
+
+    if fmt == "docx":
+        doc = Document()
+        doc.add_heading(title, level=1)
+        for line in str(content).splitlines():
+            if line.strip():
+                doc.add_paragraph(line)
+        doc.save(buf)
+        buf.seek(0)
+        return send_file(
+            buf,
+            as_attachment=True,
+            download_name="arian-output.docx",
+            mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+
+    if fmt == "xlsx":
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Sheet1"
+        try:
+            parsed = json.loads(content) if isinstance(content, str) else content
+            headers = parsed.get("headers") or ["مورد", "توضیح"]
+            rows = parsed.get("rows") or []
+            ws.append(headers)
+            for r in rows:
+                ws.append(r if isinstance(r, list) else [str(r)])
+        except Exception:
+            ws.append(["متن"])
+            for line in str(content).splitlines():
+                if line.strip():
+                    ws.append([line])
+        wb.save(buf)
+        buf.seek(0)
+        return send_file(
+            buf,
+            as_attachment=True,
+            download_name="arian-output.xlsx",
+            mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+
+    if fmt == "pptx":
+        prs = Presentation()
+        try:
+            parsed = json.loads(content) if isinstance(content, str) else content
+            slides = parsed.get("slides") or []
+        except Exception:
+            slides = [{"title": title, "bullets": [l for l in str(content).splitlines() if l.strip()][:6]}]
+
+        for s in slides:
+            slide = prs.slides.add_slide(prs.slide_layouts[1])
+            slide.shapes.title.text = s.get("title") or title
+            tf = slide.placeholders[1].text_frame
+            tf.clear()
+            for i, b in enumerate(s.get("bullets") or []):
+                p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+                p.text = str(b)
+        prs.save(buf)
+        buf.seek(0)
+        return send_file(
+            buf,
+            as_attachment=True,
+            download_name="arian-output.pptx",
+            mimetype="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        )
+
+    if fmt == "pdf":
+        c = canvas.Canvas(buf)
+        y = 800
+        c.drawString(50, y, title[:80])
+        y -= 30
+        for line in str(content).splitlines():
+            if y < 60:
+                c.showPage()
+                y = 800
+            c.drawString(50, y, line[:100])
+            y -= 20
+        c.save()
+        buf.seek(0)
+        return send_file(buf, as_attachment=True, download_name="arian-output.pdf", mimetype="application/pdf")
+
+    return jsonify({"status": "error", "message": "فرمت پشتیبانی نمی‌شود."}), 400
 
 
 @app.route("/api/admin/dashboard", methods=["POST"])
