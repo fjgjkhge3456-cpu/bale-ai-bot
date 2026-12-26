@@ -45,8 +45,19 @@ ADMIN_MAX_FAILS = 5
 ADMIN_LOCK_SECONDS = 300
 ADMIN_FAILED_ATTEMPTS = {}
 
-# مدل‌های Gemini 3.1 Flash Lite (بدون Hugging Face / Pollinations)
+# بخش ۱ چت: 3.1 Flash Lite
 GEMINI_CHAT_MODEL = os.environ.get("GEMINI_CHAT_MODEL", "gemini-3.1-flash-lite").strip()
+
+# بخش ۲ چت: کش مدل‌های فعال اکانت (مشابه کد بله) + fallback
+GEMINI_CHAT_MODEL_AUTO_FALLBACK = [
+    "models/gemini-1.5-flash",
+    "models/gemini-1.5-pro",
+    "gemini-1.5-flash",
+]
+_ACTIVE_MODELS_CACHE = {"ts": 0.0, "models": []}
+ACTIVE_MODELS_TTL = int(os.environ.get("ACTIVE_MODELS_TTL", "600"))
+
+# تصویر: Gemini 3.1 Flash Lite Image (بدون Hugging Face / Pollinations)
 GEMINI_IMAGE_MODEL = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-lite-image").strip()
 GEMINI_IMAGE_CANDIDATES = [
     GEMINI_IMAGE_MODEL,
@@ -202,6 +213,36 @@ def build_system_instruction(mode="general", lang="fa", custom_prompt=""):
     return "\n".join(parts)
 
 
+def get_bale_style_active_models():
+    now = time.time()
+    if _ACTIVE_MODELS_CACHE["models"] and (now - _ACTIVE_MODELS_CACHE["ts"]) < ACTIVE_MODELS_TTL:
+        return list(_ACTIVE_MODELS_CACHE["models"])
+
+    models = []
+    keys = get_gemini_api_keys()
+    if genai_legacy is not None and keys:
+        for key in keys:
+            try:
+                genai_legacy.configure(api_key=key)
+                found = []
+                for m in genai_legacy.list_models():
+                    methods = getattr(m, "supported_generation_methods", None) or []
+                    if "generateContent" in methods and m.name:
+                        found.append(m.name)
+                if found:
+                    models = found
+                    break
+            except Exception:
+                continue
+
+    if not models:
+        models = list(GEMINI_CHAT_MODEL_AUTO_FALLBACK)
+
+    _ACTIVE_MODELS_CACHE["ts"] = now
+    _ACTIVE_MODELS_CACHE["models"] = list(models)
+    return models
+
+
 def get_gemini_model_and_chat(
     history,
     message,
@@ -290,6 +331,69 @@ def get_gemini_model_and_chat(
                 last_err = str(e)
 
     return f"⚠️ خطا در دریافت پاسخ از Gemini: {last_err or 'نامشخص'}"
+
+
+def call_gemini_chat_by_engine(
+    engine,
+    history,
+    message,
+    pil_images=None,
+    mode="general",
+    temperature=0.7,
+    max_tokens=2048,
+    custom_prompt="",
+    lang="fa",
+):
+    if engine == "flash_lite_31":
+        return get_gemini_model_and_chat(
+            history, message, pil_images=pil_images, mode=mode,
+            temperature=temperature, max_tokens=max_tokens,
+            custom_prompt=custom_prompt, lang=lang
+        )
+
+    keys = get_gemini_api_keys()
+    if not keys:
+        return "⚠️ کلید GEMINI_API_KEY در متغیرهای محیطی تنظیم نشده است."
+
+    sys_inst = build_system_instruction(mode=mode, lang=lang, custom_prompt=custom_prompt)
+    models = get_bale_style_active_models()
+    last_err = ""
+
+    if genai_legacy is not None:
+        for model_name in models:
+            for key in keys:
+                try:
+                    genai_legacy.configure(api_key=key)
+                    model = genai_legacy.GenerativeModel(
+                        model_name=model_name,
+                        system_instruction=sys_inst,
+                    )
+                    hist_lines = []
+                    for turn in history or []:
+                        role = "کاربر" if turn.get("role") == "user" else "دستیار"
+                        txt = " ".join(str(p) for p in (turn.get("parts") or []) if p)
+                        if txt:
+                            hist_lines.append(f"{role}: {txt}")
+                    prompt_final = ("\n".join(hist_lines) + "\n\n" + message).strip() if hist_lines else message
+                    payload = []
+                    if prompt_final:
+                        payload.append(prompt_final)
+                    for im in pil_images or []:
+                        payload.append(im)
+                    resp = model.generate_content(
+                        payload,
+                        generation_config={
+                            "temperature": float(temperature),
+                            "max_output_tokens": int(max_tokens),
+                        },
+                    )
+                    txt = getattr(resp, "text", None)
+                    if txt and txt.strip():
+                        return txt.strip()
+                except Exception as e:
+                    last_err = str(e)
+
+    return f"⚠️ خطا در چت ۲ (مدل‌های فعال اکانت): {last_err or 'نامشخص'}"
 
 
 def _extract_images_from_sdk_response(resp, count=1):
@@ -1104,6 +1208,10 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
 <h3 id="current-title" style="font-size:15px;">چت هوشمند و تحلیل</h3>
 <div class="header-controls">
 <input type="text" id="chat-search" class="search-input" placeholder="جستجو در چت...">
+<select id="chat-engine" class="mode-select">
+<option value="flash_lite_31" selected>چت ۱: 3.1 Flash Lite</option>
+<option value="bale_auto">چت ۲: مدل فعال اکانت (بله)</option>
+</select>
 <select id="ai-mode" class="mode-select">
 <option value="general">دستیار همه‌کاره</option>
 <option value="coder">برنامه‌نویس حرفه‌ای</option>
@@ -1339,8 +1447,8 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
   function savePrefs() {
     try {
       localStorage.setItem(PREF_KEY, JSON.stringify({
-        lang: byId("resp-lang").value, mode: byId("ai-mode").value, temp: byId("temp-range").value,
-        tokens: byId("tokens-range").value, customPrompt: byId("custom-sys-prompt").value,
+        engine: byId("chat-engine").value, lang: byId("resp-lang").value, mode: byId("ai-mode").value,
+        temp: byId("temp-range").value, tokens: byId("tokens-range").value, customPrompt: byId("custom-sys-prompt").value,
         compact: document.body.classList.contains("compact"), light: document.body.classList.contains("light-theme")
       }));
     } catch (e) {}
@@ -1349,6 +1457,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
     try {
       var raw = localStorage.getItem(PREF_KEY); if (!raw) return;
       var p = JSON.parse(raw);
+      if (p.engine && byId("chat-engine")) byId("chat-engine").value = p.engine;
       if (p.lang) byId("resp-lang").value = p.lang;
       if (p.mode) byId("ai-mode").value = p.mode;
       if (p.temp) { byId("temp-range").value = p.temp; byId("temp-val").textContent = p.temp; }
@@ -1467,6 +1576,7 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         phone: userPhone, name: userName, session_id: sessionId, message: msg, images: sentImgs,
+        engine: (byId("chat-engine") ? byId("chat-engine").value : "flash_lite_31"),
         mode: byId("ai-mode").value, temperature: parseFloat(byId("temp-range").value || "0.7"),
         max_tokens: parseInt(byId("tokens-range").value || "2048", 10),
         custom_prompt: byId("custom-sys-prompt").value, lang: byId("resp-lang").value
@@ -1539,7 +1649,9 @@ header { padding: 10px 15px; border-bottom: 1px solid var(--border-color); displ
   document.querySelectorAll(".prompt-chip").forEach(function(b) { b.onclick = function() { byId("user-msg").value = b.getAttribute("data-prompt") || ""; byId("user-msg").focus(); }; });
   byId("temp-range").oninput = function() { byId("temp-val").textContent = this.value; savePrefs(); };
   byId("tokens-range").oninput = function() { byId("tokens-val").textContent = this.value; savePrefs(); };
-  ["resp-lang", "ai-mode", "custom-sys-prompt"].forEach(function(id) { byId(id).addEventListener("change", savePrefs); });
+  ["chat-engine", "resp-lang", "ai-mode", "custom-sys-prompt"].forEach(function(id) {
+    var el = byId(id); if (el) el.addEventListener("change", savePrefs);
+  });
 
   onClick("btn-attach", function() { byId("file-input").click(); });
   byId("file-input").onchange = function(e) {
@@ -1918,6 +2030,7 @@ def chat_api():
     name = (data.get("name") or "").strip() or "کاربر"
     sid = (data.get("session_id") or "default").strip()
     message = (data.get("message") or "").strip()
+    engine = (data.get("engine") or "flash_lite_31").strip()
     pil_images = []
     for src in (data.get("images") or [])[:4]:
         if isinstance(src, str) and "," in src:
@@ -1934,8 +2047,8 @@ def chat_api():
         return jsonify({"status": "error", "message": "سقف امروز تمام شد یا حساب مسدود است.", "quota": quota})
     cursor.execute("SELECT role, content FROM chat_history WHERE phone = ? AND session_id = ? ORDER BY id DESC LIMIT 8", (phone, sid))
     hist = [{"role": r[0], "parts": [r[1]]} for r in reversed(cursor.fetchall())]
-    reply = get_gemini_model_and_chat(
-        hist, message, pil_images=pil_images, mode=data.get("mode") or "general",
+    reply = call_gemini_chat_by_engine(
+        engine, hist, message, pil_images=pil_images, mode=data.get("mode") or "general",
         temperature=float(data.get("temperature") or 0.7), max_tokens=int(data.get("max_tokens") or 2048),
         custom_prompt=data.get("custom_prompt") or "", lang=data.get("lang") or "fa"
     )
@@ -1943,7 +2056,7 @@ def chat_api():
     updated_quota = get_user_quota_info(cursor, phone, name)
     conn.commit()
     conn.close()
-    return jsonify({"status": "success", "reply": reply, "quota": updated_quota})
+    return jsonify({"status": "success", "reply": reply, "engine": engine, "quota": updated_quota})
 
 
 @app.route("/api/image/diag")
@@ -1951,6 +2064,7 @@ def image_diag():
     return jsonify({
         "status": "ok",
         "chat_model": GEMINI_CHAT_MODEL,
+        "bale_active_models_cached": get_bale_style_active_models(),
         "image_model": GEMINI_IMAGE_MODEL,
         "sdk_available": genai_new is not None,
         "gemini_image_keys": len(get_image_api_keys()),
