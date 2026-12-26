@@ -5,6 +5,7 @@ import hmac
 import io
 import json
 import os
+import re
 import sqlite3
 import time
 import urllib.error
@@ -13,9 +14,15 @@ import urllib.request
 
 from docx import Document
 from flask import Flask, jsonify, make_response, redirect, render_template_string, request, send_file
+from lxml import etree
 from openpyxl import Workbook
 from PIL import Image
 from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.oxml.ns import qn
+from pptx.util import Inches, Pt
 from reportlab.pdfgen import canvas
 
 try:
@@ -73,6 +80,254 @@ IMAGE_REQUEST_TIMEOUT = int(os.environ.get("IMAGE_REQUEST_TIMEOUT", "60"))
 KLING_BASE_URL = os.environ.get("KLING_BASE_URL", "https://api-singapore.klingai.com").rstrip("/")
 KLING_VIDEO_PATH = os.environ.get("KLING_VIDEO_PATH", "/text-to-video/kling-3.0-turbo").strip()
 VIDEO_REQUEST_TIMEOUT = int(os.environ.get("VIDEO_REQUEST_TIMEOUT", "60"))
+
+# --- تنظیمات پاورپوینت‌ساز پیشرفته ---
+PPTX_THEMES = {
+    "forest": {
+        "dark": (24, 46, 38),
+        "light": (247, 244, 238),
+        "card": (255, 255, 255),
+        "accent": (217, 119, 36),
+        "text_dark": (28, 37, 34),
+        "text_muted": (96, 108, 102),
+        "border": (222, 217, 207),
+    },
+    "ocean": {
+        "dark": (15, 39, 64),
+        "light": (243, 247, 251),
+        "card": (255, 255, 255),
+        "accent": (14, 165, 233),
+        "text_dark": (15, 23, 42),
+        "text_muted": (71, 85, 105),
+        "border": (214, 224, 236),
+    },
+}
+PPTX_DEFAULT_FONT = "Vazirmatn"
+
+
+def _pptx_set_rtl(paragraph, align=PP_ALIGN.RIGHT):
+    paragraph.alignment = align
+    pPr = paragraph._p.get_or_add_pPr()
+    pPr.set("rtl", "1")
+    if align == PP_ALIGN.RIGHT:
+        pPr.set("algn", "r")
+    elif align == PP_ALIGN.CENTER:
+        pPr.set("algn", "ctr")
+    else:
+        pPr.set("algn", "l")
+
+
+def _pptx_style_run(run, size=16, bold=False, color=(30, 30, 30), font_name=PPTX_DEFAULT_FONT):
+    run.font.size = Pt(size)
+    run.font.bold = bold
+    run.font.name = font_name
+    run.font.color.rgb = RGBColor(*color)
+    rPr = run._r.get_or_add_rPr()
+    cs = rPr.find(qn("a:cs"))
+    if cs is None:
+        cs = etree.SubElement(rPr, qn("a:cs"))
+    cs.set("typeface", font_name)
+
+
+def _pptx_add_rect(slide, left, top, width, height, fill_rgb, border_rgb=None, rounded=False):
+    shape_type = MSO_SHAPE.ROUNDED_RECTANGLE if rounded else MSO_SHAPE.RECTANGLE
+    shape = slide.shapes.add_shape(shape_type, left, top, width, height)
+    shape.fill.solid()
+    shape.fill.fore_color.rgb = RGBColor(*fill_rgb)
+    if border_rgb:
+        shape.line.color.rgb = RGBColor(*border_rgb)
+        shape.line.width = Pt(1)
+    else:
+        shape.line.fill.background()
+    if rounded:
+        try:
+            shape.adjustments[0] = 0.06
+        except Exception:
+            pass
+    return shape
+
+
+def _pptx_add_textbox(slide, left, top, width, height, text, size=16, bold=False, color=(30, 30, 30), align=PP_ALIGN.RIGHT, valign=MSO_ANCHOR.TOP):
+    tb = slide.shapes.add_textbox(left, top, width, height)
+    tf = tb.text_frame
+    tf.word_wrap = True
+    tf.vertical_anchor = valign
+    tf.margin_left = Inches(0.1)
+    tf.margin_right = Inches(0.1)
+    tf.margin_top = Inches(0.05)
+    tf.margin_bottom = Inches(0.05)
+    p = tf.paragraphs[0]
+    p.text = str(text)
+    _pptx_set_rtl(p, align)
+    for r in p.runs:
+        _pptx_style_run(r, size=size, bold=bold, color=color)
+    return tb
+
+
+def _pptx_add_header(slide, section, title, theme):
+    _pptx_add_rect(slide, Inches(12.55), Inches(0.45), Inches(0.12), Inches(0.95), theme["accent"])
+    if section:
+        _pptx_add_textbox(slide, Inches(0.8), Inches(0.42), Inches(11.6), Inches(0.4), section, size=13, bold=True, color=theme["accent"])
+        _pptx_add_textbox(slide, Inches(0.8), Inches(0.76), Inches(11.6), Inches(0.75), title, size=26, bold=True, color=theme["text_dark"])
+    else:
+        _pptx_add_textbox(slide, Inches(0.8), Inches(0.55), Inches(11.6), Inches(0.8), title, size=28, bold=True, color=theme["text_dark"])
+
+
+def _pptx_add_footer(slide, page_num, total_pages, footer_text, theme):
+    _pptx_add_rect(slide, Inches(0.8), Inches(6.95), Inches(11.73), Inches(0.015), theme["border"])
+    _pptx_add_textbox(slide, Inches(2.0), Inches(7.0), Inches(10.5), Inches(0.35), footer_text, size=10, color=theme["text_muted"])
+    _pptx_add_textbox(slide, Inches(0.8), Inches(7.0), Inches(1.2), Inches(0.35), f"{page_num} / {total_pages}", size=10, bold=True, color=theme["text_muted"], align=PP_ALIGN.LEFT)
+
+
+def _extract_json_object(raw_text):
+    text = (raw_text or "").strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+    start = text.find("{")
+    end = text.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        return json.loads(text[start : end + 1])
+    return json.loads(text)
+
+
+def build_rich_pptx(deck_data, out_buf, theme_name="forest"):
+    theme = PPTX_THEMES.get(theme_name, PPTX_THEMES["forest"])
+    prs = Presentation()
+    prs.slide_width = Inches(13.333)
+    prs.slide_height = Inches(7.5)
+    blank = prs.slide_layouts[6]
+
+    slides = deck_data.get("slides") or []
+    total = len(slides)
+    footer_text = deck_data.get("title") or "ارائه تهیه‌شده توسط هوش مصنوعی آرین"
+
+    for idx, s in enumerate(slides, start=1):
+        layout = (s.get("layout") or ("cover" if idx == 1 else "bullets")).lower()
+        slide = prs.slides.add_slide(blank)
+
+        if layout == "cover":
+            _pptx_add_rect(slide, 0, 0, prs.slide_width, prs.slide_height, theme["dark"])
+            _pptx_add_rect(slide, Inches(0), Inches(7.2), prs.slide_width, Inches(0.3), theme["accent"])
+            if s.get("kicker"):
+                _pptx_add_textbox(slide, Inches(1.0), Inches(1.7), Inches(11.3), Inches(0.5), s["kicker"], size=16, bold=True, color=theme["accent"])
+            _pptx_add_textbox(slide, Inches(1.0), Inches(2.3), Inches(11.3), Inches(1.8), s.get("title") or footer_text, size=44, bold=True, color=(255, 255, 255))
+            if s.get("subtitle"):
+                _pptx_add_textbox(slide, Inches(1.0), Inches(4.3), Inches(11.3), Inches(1.2), s["subtitle"], size=20, color=(218, 224, 221))
+            continue
+
+        if layout == "section":
+            _pptx_add_rect(slide, 0, 0, prs.slide_width, prs.slide_height, theme["dark"])
+            _pptx_add_rect(slide, Inches(12.2), Inches(2.6), Inches(0.25), Inches(2.3), theme["accent"])
+            if s.get("section"):
+                _pptx_add_textbox(slide, Inches(1.0), Inches(2.7), Inches(10.9), Inches(0.6), s["section"], size=18, bold=True, color=theme["accent"])
+            _pptx_add_textbox(slide, Inches(1.0), Inches(3.35), Inches(10.9), Inches(1.6), s.get("title") or "", size=38, bold=True, color=(255, 255, 255))
+            continue
+
+        _pptx_add_rect(slide, 0, 0, prs.slide_width, prs.slide_height, theme["light"])
+        _pptx_add_header(slide, s.get("section", ""), s.get("title", ""), theme)
+
+        if layout == "bars":
+            bars = (s.get("bars") or [])[:5]
+            y = 1.95
+            bar_w = 10.6
+            for item in bars:
+                pct = max(0, min(100, int(item.get("percent") or 0)))
+                label = item.get("label") or ""
+                note = item.get("note") or ""
+                _pptx_add_textbox(slide, Inches(2.0), Inches(y), Inches(10.5), Inches(0.4), label, size=17, bold=True, color=theme["text_dark"])
+                _pptx_add_textbox(slide, Inches(0.8), Inches(y), Inches(1.1), Inches(0.4), f"{pct}%", size=18, bold=True, color=theme["accent"], align=PP_ALIGN.LEFT)
+                _pptx_add_rect(slide, Inches(1.9), Inches(y + 0.48), Inches(bar_w), Inches(0.32), theme["border"], rounded=True)
+                fill_w = bar_w * (pct / 100.0)
+                if fill_w > 0.1:
+                    _pptx_add_rect(slide, Inches(1.9 + (bar_w - fill_w)), Inches(y + 0.48), Inches(fill_w), Inches(0.32), theme["accent"], rounded=True)
+                if note:
+                    _pptx_add_textbox(slide, Inches(1.9), Inches(y + 0.85), Inches(bar_w), Inches(0.35), note, size=12, color=theme["text_muted"])
+                y += 1.25 if note else 1.05
+
+        elif layout == "table" and s.get("rows"):
+            headers = s.get("headers") or []
+            rows = s.get("rows") or []
+            col_count = max(len(headers), max((len(r) for r in rows), default=0))
+            if col_count > 0:
+                total_rows = (1 if headers else 0) + len(rows[:7])
+                tbl_shape = slide.shapes.add_table(total_rows, col_count, Inches(0.8), Inches(1.85), Inches(11.73), Inches(4.7))
+                tbl = tbl_shape.table
+                r_offset = 0
+                if headers:
+                    for c_i, h in enumerate(headers[:col_count]):
+                        cell = tbl.cell(0, col_count - 1 - c_i)
+                        cell.fill.solid()
+                        cell.fill.fore_color.rgb = RGBColor(*theme["dark"])
+                        p = cell.text_frame.paragraphs[0]
+                        p.text = str(h)
+                        _pptx_set_rtl(p, PP_ALIGN.RIGHT)
+                        for run in p.runs:
+                            _pptx_style_run(run, size=14, bold=True, color=(255, 255, 255))
+                    r_offset = 1
+                for r_i, row in enumerate(rows[:7]):
+                    bg = theme["card"] if r_i % 2 == 0 else theme["light"]
+                    for c_i, val in enumerate(row[:col_count]):
+                        cell = tbl.cell(r_i + r_offset, col_count - 1 - c_i)
+                        cell.fill.solid()
+                        cell.fill.fore_color.rgb = RGBColor(*bg)
+                        p = cell.text_frame.paragraphs[0]
+                        p.text = str(val)
+                        _pptx_set_rtl(p, PP_ALIGN.RIGHT)
+                        for run in p.runs:
+                            _pptx_style_run(run, size=13, bold=(c_i == 0), color=theme["text_dark"])
+        else:
+            bullets = (s.get("bullets") or [])[:6]
+            n = max(1, len(bullets))
+            cols = 2 if n >= 4 else 1
+            rows_cnt = (n + cols - 1) // cols
+            gap = 0.28
+            card_w = (11.73 - gap * (cols - 1)) / cols
+            card_h = min(1.55, (4.85 - gap * (rows_cnt - 1)) / rows_cnt)
+
+            for i, b in enumerate(bullets):
+                r_idx = i // cols
+                c_idx = i % cols
+                left = 0.8 + (cols - 1 - c_idx) * (card_w + gap)
+                top = 1.85 + r_idx * (card_h + gap)
+                _pptx_add_rect(slide, Inches(left), Inches(top), Inches(card_w), Inches(card_h), theme["card"], border_rgb=theme["border"], rounded=True)
+
+                if isinstance(b, dict):
+                    head = b.get("head") or ""
+                    body = b.get("text") or ""
+                else:
+                    txt = str(b).strip()
+                    if ":" in txt:
+                        head, body = txt.split(":", 1)
+                    else:
+                        head, body = "", txt
+
+                tb = slide.shapes.add_textbox(Inches(left + 0.2), Inches(top + 0.16), Inches(card_w - 0.4), Inches(card_h - 0.28))
+                tf = tb.text_frame
+                tf.word_wrap = True
+                if head.strip():
+                    p1 = tf.paragraphs[0]
+                    p1.text = head.strip()
+                    p1.space_after = Pt(4)
+                    _pptx_set_rtl(p1, PP_ALIGN.RIGHT)
+                    for run in p1.runs:
+                        _pptx_style_run(run, size=16, bold=True, color=theme["accent"])
+                    p2 = tf.add_paragraph()
+                    p2.text = body.strip()
+                    _pptx_set_rtl(p2, PP_ALIGN.RIGHT)
+                    for run in p2.runs:
+                        _pptx_style_run(run, size=14, color=theme["text_dark"])
+                else:
+                    p1 = tf.paragraphs[0]
+                    p1.text = body.strip()
+                    _pptx_set_rtl(p1, PP_ALIGN.RIGHT)
+                    for run in p1.runs:
+                        _pptx_style_run(run, size=15, color=theme["text_dark"])
+
+        _pptx_add_footer(slide, idx, total, footer_text, theme)
+
+    prs.save(out_buf)
+    out_buf.seek(0)
 
 
 def today_str():
@@ -446,7 +701,7 @@ def generate_images_with_gemini(prompt, count=1, aspect_ratio="1:1", image_size=
 
             try:
                 url = (
-                    f"https://generativelanguage.googleapis.com/v1beta/models/"
+                    f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)"
                     f"{urllib.parse.quote(model_name)}:generateContent?key={urllib.parse.quote(key)}"
                 )
                 body = {
@@ -583,7 +838,9 @@ def get_user_quota_info(cursor, phone, name="کاربر"):
         "card_number": CARD_NUMBER,
         "rubika_id": RUBIKA_ID,
     }
-    LOGIN_PAGE = """<!DOCTYPE html>
+
+
+LOGIN_PAGE = """<!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -980,8 +1237,6 @@ th { color: #94a3b8; font-weight: bold; }
 </script>
 </body>
 </html>"""
-
-
 APP_PAGE = """<!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -1823,7 +2078,7 @@ def robots_txt():
 def sitemap_xml():
     base_url = request.host_url.rstrip("/")
     today = today_str()
-    xml = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="[http://www.sitemaps.org/schemas/sitemap/0.9](http://www.sitemaps.org/schemas/sitemap/0.9)"><url><loc>{base_url}/</loc><lastmod>{today}</lastmod></url></urlset>'
+    xml = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>{base_url}/</loc><lastmod>{today}</lastmod></url></urlset>'
     resp = make_response(xml)
     resp.headers["Content-Type"] = "application/xml; charset=utf-8"
     return resp
@@ -1971,6 +2226,7 @@ def api_export_file():
     fmt = (data.get("format") or "docx").lower().strip()
     title = (data.get("title") or "پاسخ هوش مصنوعی آرین").strip()
     content = data.get("content") or ""
+    theme = (data.get("theme") or "forest").strip()
 
     buf = io.BytesIO()
 
@@ -2015,23 +2271,48 @@ def api_export_file():
         )
 
     if fmt == "pptx":
-        prs = Presentation()
+        deck_data = None
         try:
             parsed = json.loads(content) if isinstance(content, str) else content
-            slides = parsed.get("slides") or []
+            if isinstance(parsed, dict) and parsed.get("slides"):
+                deck_data = parsed
         except Exception:
-            slides = [{"title": title, "bullets": [l for l in str(content).splitlines() if l.strip()][:6]}]
+            deck_data = None
 
-        for s in slides:
-            slide = prs.slides.add_slide(prs.slide_layouts[1])
-            slide.shapes.title.text = s.get("title") or title
-            tf = slide.placeholders[1].text_frame
-            tf.clear()
-            for i, b in enumerate(s.get("bullets") or []):
-                p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
-                p.text = str(b)
-        prs.save(buf)
-        buf.seek(0)
+        if deck_data is None:
+            planner_prompt = f"""
+بر اساس متن زیر یک ارائه حرفه‌ای و کامل به زبان فارسی در ۶ تا ۱۰ اسلاید طراحی کن.
+خروجی فقط و فقط JSON معتبر باشد بدون هیچ توضیح اضافه:
+{{
+  "title": "{title}",
+  "slides": [
+    {{"layout": "cover", "kicker": "هوش مصنوعی آرین", "title": "عنوان جذاب", "subtitle": "زیرعنوان کوتاه"}},
+    {{"layout": "section", "section": "بخش اول", "title": "عنوان بخش"}},
+    {{"layout": "bullets", "section": "بخش اول", "title": "عنوان اسلاید", "bullets": [{{"head": "تیتر کوتاه", "text": "توضیح مفید"}}]}},
+    {{"layout": "bars", "section": "بخش دوم", "title": "نمودار درصدی", "bars": [{{"label": "مورد اول", "percent": 60, "note": "توضیح"}}]}},
+    {{"layout": "table", "section": "بخش سوم", "title": "جدول مقایسه", "headers": ["ستون ۱", "ستون ۲"], "rows": [["داده ۱", "داده ۲"]]}}
+  ]
+}}
+
+متن مرجع:
+{str(content)[:6000]}
+"""
+            raw = get_gemini_model_and_chat([], planner_prompt, mode="strategist", temperature=0.5, max_tokens=4096, lang="fa")
+            try:
+                deck_data = _extract_json_object(raw)
+            except Exception:
+                lines = [l.strip(" -*•") for l in str(content).splitlines() if l.strip()]
+                chunks = [lines[i : i + 4] for i in range(0, min(len(lines), 16), 4)] or [[str(content)[:300]]]
+                deck_data = {
+                    "title": title,
+                    "slides": [{"layout": "cover", "kicker": "هوش مصنوعی آرین", "title": title, "subtitle": "ارائه خودکار"}]
+                    + [
+                        {"layout": "bullets", "section": f"بخش {i+1}", "title": f"نکات کلیدی {i+1}", "bullets": ch}
+                        for i, ch in enumerate(chunks)
+                    ],
+                }
+
+        build_rich_pptx(deck_data, buf, theme_name=theme)
         return send_file(
             buf,
             as_attachment=True,
@@ -2055,6 +2336,52 @@ def api_export_file():
         return send_file(buf, as_attachment=True, download_name="arian-output.pdf", mimetype="application/pdf")
 
     return jsonify({"status": "error", "message": "فرمت پشتیبانی نمی‌شود."}), 400
+
+
+@app.route("/api/generate-pptx", methods=["POST"])
+def api_generate_pptx():
+    data = request.get_json(silent=True) or {}
+    topic = (data.get("topic") or "").strip()
+    slide_count = max(5, min(20, int(data.get("slides") or 10)))
+    theme = (data.get("theme") or "forest").strip()
+    if not topic:
+        return jsonify({"status": "error", "message": "موضوع ارائه وارد نشده است."}), 400
+
+    prompt = f"""
+یک ارائه حرفه‌ای و کامل به زبان فارسی درباره «{topic}» در {slide_count} اسلاید طراحی کن.
+خروجی باید فقط و فقط یک JSON معتبر باشد (بدون هیچ متن یا توضیح اضافه):
+{{
+  "title": "{topic}",
+  "slides": [
+    {{"layout": "cover", "kicker": "هوش مصنوعی آرین", "title": "{topic}", "subtitle": "زیرعنوان یک‌خطی جذاب"}},
+    {{"layout": "section", "section": "بخش اول", "title": "عنوان بخش اول"}},
+    {{"layout": "bullets", "section": "بخش اول", "title": "عنوان اسلاید", "bullets": [{{"head": "تیتر کوتاه", "text": "توضیح مفید"}}]}},
+    {{"layout": "bars", "section": "بخش دوم", "title": "نمودار درصدی", "bars": [{{"label": "آیتم اول", "percent": 60, "note": "توضیح کوتاه"}}]}},
+    {{"layout": "table", "section": "بخش سوم", "title": "جدول", "headers": ["ستون ۱", "ستون ۲"], "rows": [["مقدار ۱", "مقدار ۲"]]}}
+  ]
+}}
+"""
+    raw = get_gemini_model_and_chat([], prompt, mode="strategist", temperature=0.5, max_tokens=4096, lang="fa")
+    try:
+        deck_data = _extract_json_object(raw)
+    except Exception:
+        lines = [l.strip(" -*•") for l in (raw or "").splitlines() if l.strip()]
+        deck_data = {
+            "title": topic,
+            "slides": [
+                {"layout": "cover", "kicker": "هوش مصنوعی آرین", "title": topic, "subtitle": "نسخه خلاصه"},
+                {"layout": "bullets", "section": "محتوا", "title": "نکات اصلی", "bullets": lines[:6]},
+            ],
+        }
+
+    buf = io.BytesIO()
+    build_rich_pptx(deck_data, buf, theme_name=theme)
+    return send_file(
+        buf,
+        as_attachment=True,
+        download_name="arian-presentation.pptx",
+        mimetype="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    )
 
 
 @app.route("/api/admin/dashboard", methods=["POST"])
