@@ -1,8 +1,10 @@
 flask
-pillow
-google-genai
-google-generativeai
 python-docx
 openpyxl
+pillow
 python-pptx
+lxml
 reportlab
+google-genai
+google-generativeai
+gunicorn
