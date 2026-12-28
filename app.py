@@ -879,9 +879,7 @@ def get_user_quota_info(cursor, phone, name="کاربر"):
         "card_number": CARD_NUMBER,
         "rubika_id": RUBIKA_ID,
     }
-
-
-LOGIN_PAGE = """<!DOCTYPE html>
+    LOGIN_PAGE = """<!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -2121,7 +2119,7 @@ def robots_txt():
 def sitemap_xml():
     base_url = request.host_url.rstrip("/")
     today = today_str()
-    xml = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>{base_url}/</loc><lastmod>{today}</lastmod></url></urlset>'
+    xml = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="[http://www.sitemaps.org/schemas/sitemap/0.9](http://www.sitemaps.org/schemas/sitemap/0.9)"><url><loc>{base_url}/</loc><lastmod>{today}</lastmod></url></urlset>'
     resp = make_response(xml)
     resp.headers["Content-Type"] = "application/xml; charset=utf-8"
     return resp
@@ -2253,4 +2251,320 @@ def api_history_save():
 @app.route("/api/history/clear", methods=["POST"])
 def api_history_clear():
     data = request.json or {}
-    phone = (data.get("phone") or "").strip() or "0900
+    phone = (data.get("phone") or "").strip() or "09000000000"
+    sid = (data.get("session_id") or "default").strip()
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM chat_history WHERE phone = ? AND session_id = ?", (phone, sid))
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success"})
+
+
+@app.route("/api/chat", methods=["POST"])
+def api_chat():
+    data = request.json or {}
+    phone = (data.get("phone") or "").strip() or "09000000000"
+    name = (data.get("name") or "").strip() or "کاربر"
+    sid = (data.get("session_id") or "default").strip()
+    msg = (data.get("message") or "").strip()
+    imgs = data.get("images") or []
+    engine = (data.get("engine") or "flash_lite_31").strip()
+    mode = (data.get("mode") or "general").strip()
+    temp = float(data.get("temperature") or 0.7)
+    max_tokens = int(data.get("max_tokens") or 2048)
+    custom_prompt = (data.get("custom_prompt") or "").strip()
+    lang = (data.get("lang") or "fa").strip()
+
+    conn = get_db()
+    cursor = conn.cursor()
+    quota = get_user_quota_info(cursor, phone, name)
+    if quota["is_blocked"]:
+        conn.close()
+        return jsonify({"status": "error", "message": "حساب شما مسدود است.", "quota": quota}), 403
+    if quota["remaining"] <= 0:
+        conn.close()
+        return jsonify({"status": "error", "message": "سقف پیام روزانه تمام شده است.", "quota": quota}), 429
+
+    cursor.execute("SELECT role, content FROM chat_history WHERE phone = ? AND session_id = ? ORDER BY id DESC LIMIT 8", (phone, sid))
+    hist_rows = list(reversed(cursor.fetchall()))
+    history = [{"role": r[0], "parts": [r[1] or ""]} for r in hist_rows]
+
+    pil_images = []
+    for src in (imgs or [])[:4]:
+        try:
+            if isinstance(src, str) and "," in src:
+                raw_b64 = src.split(",", 1)[1]
+                pil_images.append(Image.open(io.BytesIO(base64.b64decode(raw_b64))).convert("RGB"))
+        except Exception:
+            pass
+
+    reply = call_gemini_chat_by_engine(
+        engine=engine,
+        history=history,
+        message=msg or "این تصاویر را تحلیل کن.",
+        pil_images=pil_images,
+        mode=mode,
+        temperature=temp,
+        max_tokens=max_tokens,
+        custom_prompt=custom_prompt,
+        lang=lang,
+    )
+
+    now_date = today_str()
+    cursor.execute(
+        """
+        UPDATE users
+        SET text_count = COALESCE(text_count, 0) + 1,
+            daily_date = ?,
+            daily_used = CASE WHEN daily_date = ? THEN COALESCE(daily_used, 0) + 1 ELSE 1 END
+        WHERE phone = ?
+        """,
+        (now_date, now_date, phone),
+    )
+    quota = get_user_quota_info(cursor, phone, name)
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "reply": reply, "quota": quota})
+
+
+@app.route("/api/image/diag", methods=["GET"])
+def api_image_diag():
+    keys = get_image_api_keys()
+    return jsonify({
+        "status": "success",
+        "image_model": GEMINI_IMAGE_MODEL,
+        "keys_count": len(keys),
+        "has_genai_new": genai_new is not None,
+        "has_genai_legacy": genai_legacy is not None,
+    })
+
+
+@app.route("/api/image", methods=["POST"])
+def api_image():
+    data = request.json or {}
+    phone = (data.get("phone") or "").strip() or "09000000000"
+    prompt = (data.get("prompt") or "").strip()
+    neg = (data.get("negative_prompt") or "").strip()
+    style = (data.get("style") or "").strip()
+    flt = (data.get("filter") or "").strip()
+    aspect_ratio = (data.get("aspect_ratio") or "1:1").strip()
+    image_size = (data.get("image_size") or "1K").strip()
+    count = int(data.get("count") or 1)
+
+    if not prompt:
+        return jsonify({"status": "error", "message": "توضیح تصویر را وارد کنید."}), 400
+
+    full_prompt = ", ".join([p for p in [prompt, style, flt] if p])
+    if neg:
+        full_prompt += f" | avoid: {neg}"
+
+    urls, model_used, err = generate_images_with_gemini(full_prompt, count=count, aspect_ratio=aspect_ratio, image_size=image_size)
+    if not urls:
+        return jsonify({"status": "error", "message": err or "تصویری تولید نشد.", "model": model_used}), 500
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE users SET image_count = COALESCE(image_count, 0) + ? WHERE phone = ?", (len(urls), phone))
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "images": urls, "model": model_used})
+
+
+@app.route("/api/video/diag", methods=["GET"])
+def api_video_diag():
+    keys = get_kling_api_keys()
+    return jsonify({
+        "status": "success",
+        "base_url": KLING_BASE_URL,
+        "video_path": KLING_VIDEO_PATH,
+        "keys_count": len(keys),
+    })
+
+
+@app.route("/api/video", methods=["POST"])
+def api_video():
+    data = request.json or {}
+    prompt = (data.get("prompt") or "").strip()
+    duration = int(data.get("duration") or 5)
+    aspect_ratio = (data.get("aspect_ratio") or "16:9").strip()
+    if not prompt:
+        return jsonify({"status": "error", "message": "توضیح ویدیو را وارد کنید."}), 400
+    res, err = create_kling_video_task(prompt, duration=duration, aspect_ratio=aspect_ratio)
+    if err:
+        return jsonify({"status": "error", "message": err}), 502
+    return jsonify({"status": "success", "result": res})
+
+
+@app.route("/api/export-file", methods=["POST"])
+def api_export_file():
+    data = request.json or {}
+    fmt = (data.get("format") or "docx").lower().strip()
+    title = (data.get("title") or "خروجی هوش مصنوعی آرین").strip()
+    content = (data.get("content") or "").strip()
+    lines = [ln.strip() for ln in content.splitlines() if ln.strip()] or [title]
+
+    buf = io.BytesIO()
+    if fmt == "docx":
+        doc = Document()
+        doc.add_heading(title, level=1)
+        for ln in lines:
+            doc.add_paragraph(ln)
+        doc.save(buf)
+        buf.seek(0)
+        return send_file(buf, as_attachment=True, download_name="arian-output.docx", mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+
+    if fmt == "xlsx":
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Output"
+        ws.append(["ردیف", "محتوا"])
+        for i, ln in enumerate(lines, start=1):
+            ws.append([i, ln])
+        wb.save(buf)
+        buf.seek(0)
+        return send_file(buf, as_attachment=True, download_name="arian-output.xlsx", mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+    if fmt == "pptx":
+        deck = generate_deck_in_batches(title, total_slides=6, source_content=content)
+        build_rich_pptx(deck, buf, theme_name="forest")
+        return send_file(buf, as_attachment=True, download_name="arian-output.pptx", mimetype="application/vnd.openxmlformats-officedocument.presentationml.presentation")
+
+    if fmt == "pdf":
+        c = canvas.Canvas(buf)
+        y = 780
+        c.drawString(50, y, title[:90])
+        y -= 28
+        for ln in lines[:35]:
+            c.drawString(50, y, ln[:105])
+            y -= 20
+            if y < 60:
+                c.showPage()
+                y = 780
+        c.save()
+        buf.seek(0)
+        return send_file(buf, as_attachment=True, download_name="arian-output.pdf", mimetype="application/pdf")
+
+    return jsonify({"status": "error", "message": "فرمت نامعتبر است."}), 400
+
+
+@app.route("/api/subscription/request", methods=["POST"])
+def api_sub_request():
+    data = request.json or {}
+    phone = (data.get("phone") or "").strip() or "09000000000"
+    name = (data.get("name") or "").strip() or "کاربر"
+    note = (data.get("note") or "").strip()
+    conn = get_db()
+    cursor = conn.cursor()
+    get_user_quota_info(cursor, phone, name)
+    cursor.execute(
+        "INSERT INTO subscription_requests (phone, name, tracking_note, created_at, status) VALUES (?, ?, ?, ?, 'pending')",
+        (phone, name, note, str(datetime.datetime.now())),
+    )
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success"})
+
+
+@app.route("/api/admin/dashboard", methods=["POST"])
+def api_admin_dashboard():
+    if not is_admin_authenticated(request):
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT phone, name, text_count, image_count, is_vip, vip_expires, daily_date, daily_used, is_blocked FROM users ORDER BY last_login DESC")
+    now_date = today_str()
+    users = []
+    for r in cursor.fetchall():
+        users.append({
+            "phone": r[0],
+            "name": r[1] or "کاربر",
+            "text_count": r[2] or 0,
+            "image_count": r[3] or 0,
+            "is_vip": int(r[4] or 0) == 1,
+            "vip_expires": r[5] or "",
+            "daily_used": int(r[7] or 0) if r[6] == now_date else 0,
+            "is_blocked": int(r[8] or 0) == 1,
+        })
+    cursor.execute("SELECT id, phone, name, tracking_note, created_at, status FROM subscription_requests ORDER BY id DESC")
+    reqs = [{"id": r[0], "phone": r[1], "name": r[2], "tracking_note": r[3], "created_at": r[4], "status": r[5]} for r in cursor.fetchall()]
+    conn.close()
+    return jsonify({"status": "success", "users": users, "requests": reqs})
+
+
+@app.route("/api/admin/set_vip", methods=["POST"])
+def api_admin_set_vip():
+    if not is_admin_authenticated(request):
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+    data = request.json or {}
+    phone = (data.get("phone") or "").strip()
+    if not phone:
+        return jsonify({"status": "error", "message": "شماره تلفن الزامی است."}), 400
+    name = (data.get("name") or "کاربر").strip()
+    is_vip = 1 if int(data.get("is_vip") or 0) == 1 else 0
+    days = int(data.get("days") or 30)
+    req_id = data.get("req_id")
+    reset_daily = int(data.get("reset_daily") or 0)
+
+    exp = (datetime.date.today() + datetime.timedelta(days=days)).isoformat() if is_vip else ""
+    conn = get_db()
+    cursor = conn.cursor()
+    get_user_quota_info(cursor, phone, name)
+    cursor.execute("UPDATE users SET is_vip = ?, vip_expires = ? WHERE phone = ?", (is_vip, exp, phone))
+    if reset_daily:
+        cursor.execute("UPDATE users SET daily_date = ?, daily_used = 0 WHERE phone = ?", (today_str(), phone))
+    if req_id:
+        cursor.execute("UPDATE subscription_requests SET status = 'approved' WHERE id = ?", (req_id,))
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "message": "وضعیت اشتراک کاربر بروزرسانی شد."})
+
+
+@app.route("/api/admin/reset_daily", methods=["POST"])
+def api_admin_reset_daily():
+    if not is_admin_authenticated(request):
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+    phone = ((request.json or {}).get("phone") or "").strip()
+    if not phone:
+        return jsonify({"status": "error", "message": "شماره تلفن الزامی است."}), 400
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE users SET daily_date = ?, daily_used = 0 WHERE phone = ?", (today_str(), phone))
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "message": "سهمیه امروز ریست شد."})
+
+
+@app.route("/api/admin/toggle_block", methods=["POST"])
+def api_admin_toggle_block():
+    if not is_admin_authenticated(request):
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+    data = request.json or {}
+    phone = (data.get("phone") or "").strip()
+    block = 1 if int(data.get("block") or 0) == 1 else 0
+    if not phone:
+        return jsonify({"status": "error", "message": "شماره تلفن الزامی است."}), 400
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE users SET is_blocked = ? WHERE phone = ?", (block, phone))
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "message": "وضعیت مسدودیت تغییر کرد."})
+
+
+@app.route("/api/admin/reject_request", methods=["POST"])
+def api_admin_reject_request():
+    if not is_admin_authenticated(request):
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+    req_id = (request.json or {}).get("req_id")
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE subscription_requests SET status = 'rejected' WHERE id = ?", (req_id,))
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "message": "درخواست رد شد."})
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port)
